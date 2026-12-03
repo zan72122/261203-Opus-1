@@ -25,7 +25,7 @@
   function buildPath() {
     SH.prep();
     SH.local(ENTER_A + 0.5, 5.5, SH.DECK.y0, HG);
-    var land = HB.Q(-117, 4), p1 = HB.Q(-131, 8.5), p0 = HB.Q(-150, 9), pe = HB.Q(-330, 9);
+    var land = HB.Q(-117, 4), p1 = HB.Q(-131, 8.5), p0 = HB.Q(-160, 9), pe = HB.Q(-340, 9);
     PATH.length = 0;
     PATH.push([HG.x, HG.y, HG.z], [land[0], HB.QH, land[1]], [p1[0], HB.QH, p1[1]], [p0[0], HB.QH, p0[1]], [pe[0], HB.QH, pe[1]]);
     SEG.length = 0;
@@ -90,9 +90,15 @@
   }
   CA.slotFree = slotFree;
   function inShip(v) { return v.st === 'ship' || v.st === 'park' || v.st === 'outS'; }
-  CA.moment = function () {
+  /* 重さのかたより。settled=true は「止まる予定の場所」で数える（走っている途中は数えない） */
+  CA.moment = function (settled) {
     var m = 0;
-    for (var i = 0; i < CA.list.length; i++) { var v = CA.list[i]; if (inShip(v)) m += v.T.w * (v.a - PIV); }
+    for (var i = 0; i < CA.list.length; i++) {
+      var v = CA.list[i];
+      if (!inShip(v)) continue;
+      if (settled) { if (v.st === 'outS') continue; m += v.T.w * ((v.st === 'ship' ? v.tgt : v.a) - PIV); }
+      else m += v.T.w * (v.a - PIV);
+    }
     return m;
   };
   CA.weight = function () {
@@ -140,7 +146,7 @@
   }
   /* 空いている場所：auto はかたむきが一番小さくなる場所、そうでなければ a に一番近い場所 */
   function pickSlot(v, a) {
-    var best = -1, bs = 1e9, m = CA.moment();
+    var best = -1, bs = 1e9, m = CA.moment(true);
     for (var k = 0; k < SLOTS.length; k++) {
       if (!slotFree(k)) continue;
       var sc = a === null ? Math.abs(m + v.T.w * (SLOTS[k] - PIV)) + Math.abs(SLOTS[k] - PIV) * 0.05 : Math.abs(SLOTS[k] - a) + Math.abs(SLOTS[k] - PIV) * 0.01;
@@ -203,6 +209,7 @@
       var r = Math.max(34, v.T.L * 0.55 * PQ.s), d = Math.hypot(PQ.x - x, PQ.y - y);
       if (d < r && d < bd) { bd = d; best = v; }
     }
+    CA.pickD = bd;
     return best;
   };
   CA.tapCar = function (v, now) {
@@ -270,8 +277,8 @@
           break;
         }
         case 'in': {
-          var onRamp = v.s < S_L, vmax = (onRamp ? 4.5 : 7.5) * (v.hurry ? 1.75 : 1);
-          v.spd = Math.min(vmax, v.spd + (v.hurry ? 9 : 5) * dt);
+          var onRamp = v.s < S_L, vmax = (onRamp ? 6 : 11) * (v.hurry ? 1.6 : 1);
+          v.spd = Math.min(vmax, v.spd + (v.hurry ? 12 : 7) * dt);
           /* 前の車 */
           var idx = ins.indexOf(v), ahead = idx > 0 ? ins[idx - 1] : null;
           if (ahead) {
@@ -302,8 +309,8 @@
           if (v.stallT > 6.5) { v.st = 'in'; v.hurry = false; v.blink = 0; v.hopV = 3; FE.audio.play('vroom'); if (sim.onEvent) sim.onEvent('restart', v); }
           break;
         case 'ship': {
-          var dd = v.tgt - v.a, vm = v.hurry ? 10 : 7;
-          v.spd = Math.min(vm, v.spd + 6 * dt, Math.abs(dd) * 1.4 + 0.6);
+          var dd = v.tgt - v.a, vm = v.hurry ? 18 : 13;
+          v.spd = Math.min(vm, v.spd + 9 * dt, Math.abs(dd) * 1.6 + 0.8);
           v.a += Math.sign(dd) * Math.min(Math.abs(dd), v.spd * dt);
           v.lane = U.damp(v.lane, Math.abs(dd) < 6 ? LANE_P : LANE_M, 3, dt);
           if (Math.abs(dd) < 0.03) { v.a = v.tgt; v.st = 'park'; v.lane = LANE_P; v.spd = 0; v.hurry = false; if (sim.onEvent) sim.onEvent('park', v); }
@@ -314,7 +321,7 @@
         case 'outS': {
           /* 船の中をバックで入口へ */
           v.lane = U.damp(v.lane, LANE_M, 3, dt);
-          v.spd = Math.min(6, v.spd + 4 * dt);
+          v.spd = Math.min(11, v.spd + 7 * dt);
           v.beep = (v.beep || 0) + dt;
           if (v.beep > 0.9) { v.beep = 0; FE.audio.play('beep'); }
           if (v.a > ENTER_A + 0.01) v.a = Math.max(ENTER_A, v.a - v.spd * dt);
@@ -323,7 +330,7 @@
         }
         case 'out': {
           /* 坂を下りて、列のうしろへ */
-          v.spd = Math.min(6.5, v.spd + 4 * dt);
+          v.spd = Math.min(8, v.spd + 5 * dt);
           v.s += v.spd * dt;
           v.beep = (v.beep || 0) + dt;
           if (v.s < S_L + 4 && v.beep > 0.9) { v.beep = 0; FE.audio.play('beep'); }
@@ -351,6 +358,7 @@
       SH.local(FR.a + u * FR.dir, FR.b, FR.y0 + v, Pw);
       return cam.proj(Pw.x, Pw.y, Pw.z, o);
     }
+    u *= FR.k; v *= FR.k;
     return cam.proj(FR.x + FR.fx * u * FR.dir, FR.y + FR.fy * u * FR.dir + v, FR.z + FR.fz * u * FR.dir, o);
   }
   function poly(ctx, pts) {
@@ -496,12 +504,12 @@
     for (i = 0; i < L.length; i++) {
       v = L[i];
       at(v.s, PP);
-      FR.mode = 0; FR.x = PP.x; FR.y = PP.y + v.hop * 0.6; FR.z = PP.z; FR.fx = PP.fx; FR.fy = PP.fy; FR.fz = PP.fz; FR.dir = v.face;
+      FR.mode = 0; FR.k = 1.35; FR.x = PP.x; FR.y = PP.y + v.hop * 0.6; FR.z = PP.z; FR.fx = PP.fx; FR.fy = PP.fy; FR.fz = PP.fz; FR.dir = v.face;
       if (v.shake) FR.x += Math.sin(t * 60) * 0.12;
       FR.nx = -PP.fz; FR.nz = PP.fx;
       if ((cam.ex - PP.x) * FR.nx + (cam.ez - PP.z) * FR.nz < 0) { FR.nx = -FR.nx; FR.nz = -FR.nz; }
       cam.proj(PP.x, PP.y, PP.z, PQ); if (PQ.z < 3) continue;
-      drawVeh(ctx, v, PQ.s, t);
+      drawVeh(ctx, v, PQ.s * 1.35, t);
     }
   };
   /* 画面のどこに車がいるか（合図用） */

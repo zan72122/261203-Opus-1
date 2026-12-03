@@ -7,11 +7,12 @@
   var ctx = V.ctx;
   var params = (g.location && g.location.search) || '';
   function num(name, def) { var m = new RegExp(name + '=(-?\\d+(\\.\\d+)?)').exec(params); return m ? parseFloat(m[1]) : def; }
-  var speed = num('speed', 1);
+  var speed = num('speed', 1), paused = num('pause', 0) > 0;
+  if (num('fresh', 0) > 0 && FE.save) FE.save.reset();
   FE.params = { num: num };
 
   FE.spr.init(); FE.sky.init(); FE.land.init(); FE.water.init(); FE.ship.init();
-  FE.ropes.init(); FE.cars.init(); FE.wake.init(); FE.fx.init(); FE.gulls.init();
+  FE.ropes.init(); FE.cars.init(); FE.wake.init(); FE.fx.init(); FE.gulls.init(); FE.boats.init();
   var G = FE.game;
   G.init();
   FE.water.update(0); FE.water.forceTint();
@@ -30,7 +31,9 @@
     cam.mirror = true;
     HB.drawQuay(rctx);
     FE.ropes.drawMirror(rctx);
+    FE.boats.draw(rctx, false);
     SH.draw(rctx);
+    FE.boats.draw(rctx, true);
     FE.gulls.drawPosts(rctx);
     cam.mirror = false;
     var hy = cam.horizonY(), H = V.H, t = W.t;
@@ -71,17 +74,22 @@
     FE.cars.drawQuay(ctx);
     FE.wake.draw(ctx);
     FE.ropes.draw(ctx);
+    FE.boats.draw(ctx, false);
     SH.draw(ctx);
     FE.wake.drawFront(ctx);
+    FE.boats.draw(ctx, true);
     FE.fx.draw(ctx);
     FE.gulls.draw(ctx);
     FE.land.drawShoreLights(ctx, W.t, false);
     HB.drawLights(ctx, W.t);
     SH.drawLights(ctx);
     G.drawHint(ctx);
+    FE.fx.drawScreen(ctx);
     ctx.setTransform(d, 0, 0, d, 0, 0);
     if (G.fade > 0.001) { ctx.fillStyle = 'rgba(0,0,0,' + G.fade.toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
+    FE.save.draw(ctx, renderDt);
   }
+  var renderDt = 0;
 
   /* ---------- 入力 ---------- */
   function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -89,8 +97,13 @@
     e.preventDefault();
     FE.audio.unlock();
     var p = pos(e);
-    G.tap(p.x, p.y);
+    try { canvas.setPointerCapture(e.pointerId); } catch (er) {}
+    G.pointerDown(e.pointerId, p.x, p.y);
   }, { passive: false });
+  function up(e) { G.pointerUp(e.pointerId); }
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('lostpointercapture', up);
   document.addEventListener('touchend', function () { FE.audio.unlock(); }, { passive: true });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
@@ -125,7 +138,8 @@
     adapt(dt * 1000, now);
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) doResize(); }
     var steps = speed > 1 ? Math.round(speed) : 1;
-    for (var s = 0; s < steps; s++) G.update(dt);
+    if (!paused) for (var s = 0; s < steps; s++) G.update(dt);
+    renderDt = dt;
     render();
   }
   g.requestAnimationFrame(frame);
