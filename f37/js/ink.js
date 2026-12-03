@@ -195,7 +195,7 @@
   IK.sparkle = function (x, y, z) { IK.fx.push({ x: x, y: y, z: z, t: 0 }); };
 
   /* インキを使う（ページ1枚ごと） */
-  IK.use = function (u, d) { var o = IK.units[u]; o.amt = Math.max(0, o.amt - 0.0025 * d); if (o.amt <= 0.02) { o.amt = 0; } };
+  IK.use = function (u, d) { var o = IK.units[u]; o.amt = Math.max(0, o.amt - 0.0012 * d); if (o.amt <= 0.02) { o.amt = 0; } };
 
   /* ---------- ふく ---------- */
   IK.wipeBlot = function (u, j) { var b = IK.units[u].blots[j]; if (b && !b.wipe) { b.wipe = 0.001; RP.audio.wipe(); } };

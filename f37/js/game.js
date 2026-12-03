@@ -43,7 +43,7 @@
   G.reset = function (first) {
     G.phase = 'ready'; G.pt = 0; G.rt = 0; G.started = false;
     G.lever = 0; G.leverPos = 0; G.leverHist = []; G.estop = false;
-    G.regErr = 0; G.overT = 0; G.idle = 0; G.autoT = 0; G.autoStep = 0;
+    G.regErr = 0; G.overT = 0; G.idle = 0; G.autoT = 0; G.autoStep = 0; G.jerk = 0;
     G.flip = 0; W.flip = false; G.rollStart = 0; G.rollLeft = 1; G.rollOut = false;
     G.stats = { kinds: {}, g: [0, 0, 0], n: 0, jams: 0, splash: 0, ribbon: 0 };
     G.ending = null; G.endT = 0;
@@ -227,7 +227,7 @@
     for (var u = 0; u < 4; u++) (function (uu) {
       W.pass('u' + uu, W.lAtX(LY.units[uu].xc), function (r, p) {
         var o = IK.units[uu], d = IK.dens(uu);
-        r.d[uu] = d; r.ink[uu] = d > 0 ? o.id : -1; r.hit = true;
+        r.d[uu] = d; r.ink[uu] = d > 0 ? o.id : -1; r.hit = true; r.seen |= 1 << uu;
         if (o.amt > 0.02 && o.up < 0.92) r.ramp = true;
         if (uu === 0) r.rot = G.flip;
         if (d > 0 && IK.dirty(uu)) r.dot |= (1 << uu) | ((((p % 3) + 3) % 3) << 4);
@@ -235,7 +235,7 @@
         if (d > 0) IK.use(uu, d);
       });
     })(u);
-    W.pass('dry', W.lAtX(14.35), function (r) { r.toast = TR.toast(); });
+    W.pass('dry', W.lAtX(14.35), function (r) { r.toast = TR.toast(); if (r.hit && r.seen !== 15) r.ramp = true; });
   }
 
   function goEnd() {
@@ -262,11 +262,10 @@
     if (G.fadeDir) return;
     var i;
     if (G.phase === 'ready' && !G.started) {
-      if (G.idle > 8 && !IK.allInk()) {
-        if (G.autoT <= 0) {
-          for (i = 0; i < 4; i++) { var c = IK.cans[i]; if (c.st === 'home' && !c.used) { IK.tapCan(i); G.autoT = 0.8; break; } }
-          if (i === 4) for (i = 0; i < 4; i++) if (IK.cans[i].st === 'home') { IK.tapCan(i); G.autoT = 0.8; break; }
-        }
+      if (G.idle > 8 && !IK.allInk() && G.autoT <= 0) {
+        /* まだ使っていない缶を、順番に。それでも空のユニットがあれば、そのユニットの色の缶を */
+        for (i = 0; i < 4; i++) { var c = IK.cans[i]; if (c.st === 'home' && !c.used) { IK.tapCan(i); G.autoT = 0.8; break; } }
+        if (i === 4 && !IK.busy()) for (var u = 0; u < 4; u++) if (IK.units[u].amt < 0.02 && IK.cans[u].st === 'home') { IK.tapCan(u, u); G.autoT = 0.8; break; }
       } else if (G.idle > 8 && IK.allInk() && !IK.busy() && G.autoT <= -1.5) { G.setLever(G.lever + 1); G.autoT = 0.9; }
     } else if (G.phase === 'ready' && G.started) {
       if (G.idle > 14 && !TR.jam && !G.estop && !G.rollOut && G.stats.n === 0 && G.autoT <= 0) { G.setLever(G.lever + 1); G.autoT = 0.9; }

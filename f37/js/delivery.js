@@ -10,7 +10,7 @@
   var XT = 23.25, XP0 = 23.3, XP1 = 24.0;         /* テープの終わり・パイルの位置 */
   var BIN = { x0: 21.95, x1: 22.85, z0: -1.55, z1: -0.85, h: 0.55 };
   var SLOT0 = 24.75, SLOTW = 1.05;
-  var FOLD = 0.7, FH = 0.024;                     /* じゃばらの1折りの長さ・厚み */
+  var FOLD = 0.7, FH = 0.012;                     /* じゃばらの1折りの長さ・厚み */
   var MAXH = TOPY - PH - 0.01;
   DL.FULL = Math.floor(MAXH / HS);
 
@@ -91,7 +91,7 @@
         var pq = Math.floor((W.feed - W.len - DROP) / W.L);
         hp.rec = A.copyRec(W.rec(pq));
         if (hp.len > 4 && !hp.told) { hp.told = 1; RP.game.event && RP.game.event('ribbon', hp.rec); }
-        if (hp.len > 26 && DL.knife === 0) DL.toggleKnife();     /* 積もりすぎたら、ひとりでに切りはじめる */
+        if (hp.len > 18 && DL.knife === 0) DL.toggleKnife();     /* 積もりすぎたら、ひとりでに切りはじめる */
       }
       if (DL.rib.s1 !== null && sp.tail >= DROP) { DL.rib = null; DL.heapNow = null; }
     }

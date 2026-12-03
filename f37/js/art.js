@@ -329,8 +329,8 @@
   /* ---------- 刷りの記録（1ページ分） ----------
      d: 各ユニットの濃さ（0..1.25）、ink: 各ユニットに入っていたインキ、rot: さかさま、dot: 飛んだインキの水玉（ユニットのビット）、
      reg: 見当ずれ（0..2）、toast: こげ色（0..2）、ramp: 刷りはじめ（損紙）、hit: どこかのユニットを通った */
-  A.newRec = function () { return { d: [0, 0, 0, 0], ink: [-1, -1, -1, -1], rot: 0, dot: 0, reg: 0, toast: 0, ramp: false, hit: false }; };
-  A.copyRec = function (r) { return { d: r.d.slice(), ink: r.ink.slice(), rot: r.rot, dot: r.dot, reg: r.reg, toast: r.toast, ramp: r.ramp, hit: r.hit }; };
+  A.newRec = function () { return { d: [0, 0, 0, 0], ink: [-1, -1, -1, -1], rot: 0, dot: 0, reg: 0, toast: 0, ramp: false, hit: false, seen: 0 }; };
+  A.copyRec = function (r) { return { d: r.d.slice(), ink: r.ink.slice(), rot: r.rot, dot: r.dot, reg: r.reg, toast: r.toast, ramp: r.ramp, hit: r.hit, seen: r.seen || 0 }; };
   A.EMPTY = A.newRec();
   function qd(v) { return Math.max(0, Math.min(10, Math.round(v * 8))); }
   A.recKey = function (r) {
