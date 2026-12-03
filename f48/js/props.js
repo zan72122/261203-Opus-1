@@ -15,6 +15,7 @@
   P.STAND = [70, yT, -37];
   P.HOUSE = { L: [-6.5, yT + 4.4, -4.75], U: [D.Lc + D.recess + 5.5, yT + 4.4, -4.75] };
   P.SHELF = [56, yT, -24];
+  P.CLOUD = [D.Lc + 36, 27, 24];  /* 水が減ったときにうかぶ、雨をよぶ雲 */
 
   /* ---------- 絵の素 ---------- */
   var puffSp, rainCloud;
@@ -184,14 +185,14 @@
   function Stand() { this.x = P.STAND[0]; this.y = yT + 1; this.z = P.STAND[2]; }
   Stand.prototype.draw = function (ctx) {
     var x = this.x, z = this.z;
-    ctx.beginPath(); R.line(ctx, x, yT, z, x, yT + 3.2, z);
-    ctx.strokeStyle = '#7a5a3a'; ctx.lineWidth = Math.max(1.5, 0.3 * cam.f / Math.max(5, R.depth(x, yT + 2, z))); ctx.stroke();
-    for (var i = 0; i < P.standN; i++) ringUpright(ctx, x + (i - (P.standN - 1) / 2) * 0.25, yT + 2.1 - i * 0.08, z - 0.25 - i * 0.12, 0.85);
+    ctx.beginPath(); R.line(ctx, x, yT, z, x, yT + 5.6, z);
+    ctx.strokeStyle = '#7a5a3a'; ctx.lineWidth = Math.max(2, 0.5 * cam.f / Math.max(5, R.depth(x, yT + 2, z))); ctx.stroke();
+    for (var i = 0; i < P.standN; i++) ringUpright(ctx, x + (i - (P.standN - 1) / 2) * 0.45, yT + 3.7 - i * 0.12, z - 0.4 - i * 0.2, 1.7);
   };
   function ringUpright(ctx, x, y, z, r) {
     cam.proj(x, y, z, tmp);
     if (tmp.z < 1) return;
-    var lw = Math.max(2, 0.36 * tmp.s);
+    var lw = Math.max(2.5, 0.36 * r * tmp.s);
     for (var s = 0; s < 8; s++) {
       ctx.beginPath(); circPath(ctx, x, y, z, r, 1, 0, 0, 0, 1, 0, 3, s * U.TAU / 8, (s + 1) * U.TAU / 8);
       ctx.strokeStyle = s % 2 ? '#f6f3ea' : '#ef4a32'; ctx.lineWidth = lw; ctx.stroke();
@@ -200,7 +201,7 @@
   function ringFlat(ctx, x, y, z, r, tilt) {
     cam.proj(x, y, z, tmp);
     if (tmp.z < 1) return;
-    var lw = Math.max(2, 0.4 * tmp.s), ct = Math.cos(tilt || 0), st = Math.sin(tilt || 0);
+    var lw = Math.max(2.5, 0.38 * r * tmp.s), ct = Math.cos(tilt || 0), st = Math.sin(tilt || 0);
     /* 影 */
     ctx.beginPath(); circPath(ctx, x, y - 0.12, z, r * 1.05, 1, 0, 0, 0, 0, 1, 14);
     ctx.strokeStyle = 'rgba(10,30,34,0.35)'; ctx.lineWidth = lw * 1.1; ctx.stroke();
@@ -213,8 +214,13 @@
   P.throwRing = function () {
     if (P.standN <= 0) { LK.audio.tick(); return false; }
     P.standN--;
-    var tx = P.STAND[0] + (rnd() - 0.5) * 8, tz = 2.6 + rnd() * 0.8;
-    P.rings.push({ x: P.STAND[0], y: yT + 2.1, z: P.STAND[2], fx: P.STAND[0], fy: yT + 2.1, fz: P.STAND[2], tx: tx, tz: tz, vx: 0, vz: 0, st: 'fly', t: 0, tilt: 1.2, rider: 0, side: 'ch', hop: 0, refill: 0 });
+    /* 船のいないところへ。閘室の水が低いと手前は壁のかげになるので、まんなかより向こうへ */
+    var tx = P.STAND[0] + (rnd() - 0.5) * 8, tz = 14 + rnd() * 5;
+    if (S.x < tx + 8 && S.x + S.L > tx - 8 && S.z > 4 && S.z < D.Wc - 4) {
+      var r0 = S.x - 4, r1 = S.x + S.L + 4;
+      if (r1 + 8 < D.Lc - 6) tx = r1 + 4 + rnd() * 4; else if (r0 - 8 > D.apex + 6) tx = r0 - 4 - rnd() * 4; else tz = 2.6 + rnd() * 0.8;
+    }
+    P.rings.push({ x: P.STAND[0], y: yT + 3.7, z: P.STAND[2], fx: P.STAND[0], fy: yT + 3.7, fz: P.STAND[2], tx: tx, tz: tz, vx: 0, vz: 0, st: 'fly', t: 0, tilt: 1.2, rider: 0, side: 'ch', hop: 0, refill: 0 });
     LK.audio.whoosh();
     return true;
   };
@@ -226,7 +232,7 @@
     if (r.side === 'down') d = 1;
     else if (r.side === 'up') d = r.rider ? 1 : -1;
     else d = GU.open > 0.35 ? 1 : GL.open > 0.35 ? -1 : (r.x < D.Lc * 0.5 ? 1 : -1);
-    r.vx += d * 4.5; r.vz += (rnd() - 0.5) * 1.2; r.hop = 1;
+    r.vx += d * 6.5; r.vz += (rnd() - 0.5) * 1.2; r.hop = 1; r.pushT = G.t;
     LK.audio.boop();
   };
   function ringPassLimit(gt) { return gt.open >= 0.35; }
@@ -245,9 +251,9 @@
       }
       /* 流れにのって動く */
       var cur = G.currentAt(r.x) * 1.4, tb = G.turbAt(r.x);
-      r.vx += (cur - r.vx) * 0.5 * dt + (rnd() - 0.5) * tb * 1.2 * dt;
+      r.vx += (cur - r.vx) * U.sat(Math.abs(cur) * 0.8) * 0.5 * dt + (rnd() - 0.5) * tb * 1.2 * dt;
       r.vz += (rnd() - 0.5) * tb * 1.5 * dt;
-      var dmp = Math.exp(-0.5 * dt);
+      var dmp = Math.exp(-0.35 * dt);
       r.vx *= dmp; r.vz *= dmp;
       if (r.rider) r.vx += (0.9 - r.vx) * 0.3 * dt;
       var nx = r.x + r.vx * dt, nz = r.z + r.vz * dt;
@@ -275,7 +281,7 @@
         var z = G.zone();
         if (from === 'ch' && side === 'up' && z !== 'ch' && z !== 'gate') {
           /* 船じゃなくて、浮き輪だけが上へ通った！ かもめが乗って、ゆっくり上流へ */
-          G.found('ringPass'); r.rider = 1; LK.audio.gull(0.3); LK.audio.toot3(); P.fx('sparkle', [r.x, r.y + 1, r.z]);
+          G.found('ringPass'); r.rider = 1; r.pushT = G.t + 6; LK.audio.gull(0.3); LK.audio.toot3(); P.fx('sparkle', [r.x, r.y + 1, r.z]);
           LK.life.landGull(r);
         } else if (from === 'ch' && side === 'down') { LK.audio.plop(-0.4); }
       }
@@ -299,14 +305,14 @@
       var r = P.rings[i];
       if ((r.z > S.z) !== far && r.st === 'water') continue;
       if (r.st === 'fly' && far) continue;
-      ringFlat(ctx, r.x, r.y, r.z, 1.0, r.tilt);
+      ringFlat(ctx, r.x, r.y, r.z, 1.9, r.tilt);
       if (r.rider) drawSitGull(ctx, r.x, r.y + 0.25, r.z, r.t);
     }
   }
   function drawSitGull(ctx, x, y, z, t) {
     cam.proj(x, y, z, tmp);
     if (tmp.z < 2) return;
-    var s = Math.max(3, 0.9 * tmp.s), bob = Math.sin(t * 3) * s * 0.05;
+    var s = Math.max(4, 1.5 * tmp.s), bob = Math.sin(t * 3) * s * 0.05;
     ctx.fillStyle = '#fbfbf8';
     ctx.beginPath(); ctx.ellipse(tmp.sx, tmp.sy - s * 0.5 + bob, s * 0.75, s * 0.42, 0, 0, U.TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(tmp.sx + s * 0.6, tmp.sy - s * 0.95 + bob, s * 0.3, 0, U.TAU); ctx.fill();
@@ -396,7 +402,7 @@
     for (i = 0; i < n; i++) {
       var k = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
       if (i === 0 && rnd() < 0.5) k = 'chest';
-      b.items.push({ kind: k, x: D.Lc + 22 + i * 20 + rnd() * 10, z: 3.5 + rnd() * 17, st: 'bed', t: 0, ph: rnd() * 9 });
+      b.items.push({ kind: k, x: D.Lc + 16 + i * 13 + rnd() * 5, z: 6 + rnd() * 14, st: 'bed', t: 0, ph: rnd() * 9 });
     }
     if (!b.marks.length) {
       var r = U.rng(321);
@@ -437,7 +443,7 @@
     if (it.slot < 0) { sh.push(it.kind); it.slot = sh.length - 1; it.isNew = true; G.persist(); }
     P.fx('sparkle', [it.x, D.upBot + 1, it.z]);
   };
-  function shelfPos(i) { return [P.SHELF[0] + 1.2 + (i % 10) * 3.3, yT + 1.25, P.SHELF[2] - Math.floor(i / 10) * 2.2]; }
+  function shelfPos(i) { return [P.SHELF[0] + 1.8 + (i % 10) * 4.2, yT + 1.25, P.SHELF[2] - Math.floor(i / 10) * 2.6]; }
   function updBed(dt) {
     var b = P.bed;
     for (var i = b.items.length - 1; i >= 0; i--) {
@@ -524,10 +530,10 @@
     }
     ctx.restore();
   }
-  function drawItemAt(ctx, it, x, y, z, open) {
+  function drawItemAt(ctx, it, x, y, z, open, sc, mn) {
     cam.proj(x, y, z, tmp);
     if (tmp.z < 2) return;
-    var s = Math.max(4, 1.25 * tmp.s);
+    var s = Math.max(mn || 20, (sc || 3.2) * tmp.s);
     drawItem(ctx, it.kind, tmp.sx, tmp.sy, s, G.t + (it.ph || 0), open);
   }
 
@@ -536,11 +542,11 @@
   Shelf.prototype.draw = function (ctx) {
     var sh = G.save.shelf;
     if (!sh.length) return;
-    var x0 = P.SHELF[0], z0 = P.SHELF[2], rows = Math.ceil(sh.length / 10), w = Math.min(10, sh.length) * 3.3 + 0.6;
-    box3(ctx, x0, x0 + w, yT, yT + 0.9, z0 - 1 - (rows - 1) * 2.2, z0 + 1, [0.62, 0.44, 0.28]);
+    var x0 = P.SHELF[0], z0 = P.SHELF[2], rows = Math.ceil(sh.length / 10), w = Math.min(10, sh.length) * 4.2 + 1.2;
+    box3(ctx, x0, x0 + w, yT, yT + 0.9, z0 - 1.2 - (rows - 1) * 2.6, z0 + 1.2, [0.62, 0.44, 0.28]);
     for (var i = 0; i < sh.length; i++) {
       var p = shelfPos(i);
-      drawItemAt(ctx, { kind: sh[i], ph: i }, p[0], p[1] - 0.35, p[2], sh[i] === 'chest');
+      drawItemAt(ctx, { kind: sh[i], ph: i }, p[0], p[1] - 0.35, p[2], sh[i] === 'chest', 1.6, 9);
     }
   };
 
@@ -598,9 +604,9 @@
     for (i = fxs.length - 1; i >= 0; i--) { fxs[i].t += dt; if (fxs[i].t > fxs[i].life) fxs.splice(i, 1); }
     /* 機械室が熱いあいだは、屋根から灰色のけむり */
     [D.gates.low, D.gates.up].forEach(function (gt) {
-      if (gt.hot > 0 && rnd() < dt * 4) {
+      if (gt.hot > 0 && rnd() < dt * 7) {
         var hp = P.HOUSE[gt.name];
-        puffs.push({ x: hp[0] + (rnd() - 0.5) * 2, y: hp[1], z: hp[2] + (rnd() - 0.5), vx: 0.4 + rnd() * 0.4, vy: 1.6 + rnd(), r: 0.6, gr: 1.1, t: 0, life: 2.6, a: 0.55, gray: true });
+        puffs.push({ x: hp[0] + (rnd() - 0.5) * 2, y: hp[1], z: hp[2] + (rnd() - 0.5), vx: 0.5 + rnd() * 0.6, vy: 2.4 + rnd() * 1.2, r: 1.2, gr: 2.0, t: 0, life: 3.2, a: 0.6, gray: true });
       }
     });
     for (i = puffs.length - 1; i >= 0; i--) {
@@ -626,6 +632,7 @@
     }
     for (i = rainRings.length - 1; i >= 0; i--) { rainRings[i].t += dt; if (rainRings[i].t > 1) rainRings.splice(i, 1); }
     P.rainA = U.approach(P.rainA || 0, G.rain > 0 ? 1 : 0, 0.8, dt);
+    P.cloudA = U.approach(P.cloudA || 0, G.needRain() && G.rain <= 0 ? 1 : 0, 0.7, dt);
   }
 
   P.update = function (dt) {
@@ -660,7 +667,7 @@
       var hp = P.HOUSE[gt.name];
       cam.proj(hp[0], hp[1] + 0.6, hp[2], tmp);
       if (tmp.z < 2) return;
-      var on = Math.sin(G.t * 5) > 0, rr = Math.max(3, 0.5 * tmp.s);
+      var on = Math.sin(G.t * 5) > 0, rr = Math.max(6, 0.7 * tmp.s);
       ctx.fillStyle = on ? '#ffb02e' : '#8a5a1a'; ctx.beginPath(); ctx.arc(tmp.sx, tmp.sy, rr, 0, U.TAU); ctx.fill();
       if (on) { ctx.fillStyle = 'rgba(255,190,80,0.3)'; ctx.beginPath(); ctx.arc(tmp.sx, tmp.sy, rr * 2.6, 0, U.TAU); ctx.fill(); }
     });
@@ -701,6 +708,27 @@
         ctx.restore(); ctx.globalAlpha = 1;
       }
     }
+    /* 雨をよぶ雲（まだ白い）：さわると雨 */
+    if (P.cloudA > 0.01) {
+      var cl = P.CLOUD;
+      cam.proj(cl[0], cl[1] + Math.sin(G.t * 1.3) * 0.6, cl[2], tmp);
+      if (tmp.z > 2) {
+        var cs = Math.max(26, 6 * tmp.s), cx = tmp.sx, cy = tmp.sy;
+        ctx.globalAlpha = P.cloudA;
+        ctx.fillStyle = 'rgba(150,165,185,0.35)';
+        ctx.beginPath(); ctx.ellipse(cx, cy + cs * 0.55, cs * 1.5, cs * 0.25, 0, 0, U.TAU); ctx.fill();
+        ctx.fillStyle = '#f4f6fa';
+        ctx.beginPath();
+        ctx.arc(cx - cs * 0.85, cy + cs * 0.05, cs * 0.5, 0, U.TAU);
+        ctx.arc(cx - cs * 0.2, cy - cs * 0.3, cs * 0.68, 0, U.TAU);
+        ctx.arc(cx + cs * 0.6, cy - cs * 0.05, cs * 0.55, 0, U.TAU);
+        ctx.arc(cx + cs * 1.05, cy + cs * 0.2, cs * 0.36, 0, U.TAU);
+        ctx.rect(cx - cs * 0.85, cy + cs * 0.05, cs * 1.9, cs * 0.5);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(190,200,215,0.6)'; ctx.fillRect(cx - cs * 0.85, cy + cs * 0.4, cs * 1.9, cs * 0.15);
+        ctx.globalAlpha = 1;
+      }
+    }
     /* 雨 */
     if (P.rainA > 0.01) {
       cam.proj(D.Lc + 70, 40, 14, tmp);
@@ -732,7 +760,7 @@
   /* ---------- 場所（ヒント用） ---------- */
   P.targetPos = function (tgt) {
     if (!tgt) return null;
-    if (typeof tgt === 'object') return [tgt.x, tgt.y + 1.5, tgt.z];
+    if (typeof tgt === 'object') return tgt.y === undefined ? [tgt.x, D.upBot + 0.5, tgt.z] : [tgt.x, tgt.y + 1.5, tgt.z];
     var D2 = D, v;
     switch (tgt) {
       case 'gateL': return G.gatePos(D2.gates.low);
@@ -744,7 +772,7 @@
         return v ? [v.x, v.y, v.z] : null;
       case 'houseL': return P.HOUSE.L;
       case 'houseU': return P.HOUSE.U;
-      case 'sky': return [D.Lc + 60, 36, 14];
+      case 'sky': return P.CLOUD;
       case 'ship': return S.wpos(S.L * 0.55, 0, 9);
     }
     return null;
@@ -763,10 +791,11 @@
     if (!G.vf.popped) best = cand(best, sx, sy, G.vf.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 4.2, 48, { kind: 'valve', v: G.vf });
     if (!G.vd.popped) best = cand(best, sx, sy, G.vd.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 4.2, 48, { kind: 'valve', v: G.vd });
     for (var k in P.popped) { var w = P.popped[k]; if (w && w.st !== 'hop') best = cand(best, sx, sy, w.x, w.y, w.z, 3.2, 46, { kind: 'wheel', v: w.v }); }
-    best = cand(best, sx, sy, P.STAND[0], yT + 1.8, P.STAND[2], 2.4, 38, { kind: 'stand' });
-    for (i = 0; i < P.rings.length; i++) if (P.rings[i].st === 'water') best = cand(best, sx, sy, P.rings[i].x, P.rings[i].y, P.rings[i].z, 1.9, 36, { kind: 'ring', r: P.rings[i] });
+    best = cand(best, sx, sy, P.STAND[0], yT + 3.2, P.STAND[2], 3.6, 50, { kind: 'stand' });
+    for (i = 0; i < P.rings.length; i++) if (P.rings[i].st === 'water') best = cand(best, sx, sy, P.rings[i].x, P.rings[i].y, P.rings[i].z, 3.2, 44, { kind: 'ring', r: P.rings[i] });
     for (i = 0; i < P.boxes.length; i++) if (P.boxes[i].st === 'float') best = cand(best, sx, sy, P.boxes[i].x, P.boxes[i].y + 1, P.boxes[i].z, 6.5, 40, { kind: 'box', b: P.boxes[i] });
-    if (P.bedExposed()) for (i = 0; i < P.bed.items.length; i++) { var it = P.bed.items[i]; if (it.st === 'bed') best = cand(best, sx, sy, it.x, D.upBot + 0.5, it.z, 1.8, 34, { kind: 'item', it: it }); }
+    if (P.cloudA > 0.3) best = cand(best, sx, sy, P.CLOUD[0], P.CLOUD[1], P.CLOUD[2], 11, 64, { kind: 'cloud' });
+    if (P.bedExposed()) for (i = 0; i < P.bed.items.length; i++) { var it = P.bed.items[i]; if (it.st === 'bed') best = cand(best, sx, sy, it.x, D.upBot + 1.2, it.z, 3.4, 48, { kind: 'item', it: it }); }
     best = cand(best, sx, sy, P.HOUSE.L[0], P.HOUSE.L[1] - 2, P.HOUSE.L[2], 4.2, 30, { kind: 'house', gt: D.gates.low });
     best = cand(best, sx, sy, P.HOUSE.U[0], P.HOUSE.U[1] - 2, P.HOUSE.U[2], 4.2, 30, { kind: 'house', gt: D.gates.up });
     return best ? best.obj : null;

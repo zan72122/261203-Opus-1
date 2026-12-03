@@ -58,16 +58,19 @@
   /* 見る範囲（x）：閘門ぜんたい＋近くにいる船の、閘門がわの半分。川底が見えているときは上の運河も */
   var fx = 75, fk = 1;
   function frameX() {
-    var a = -6, b = D.Lc + 6, x0 = S.x0(), x1 = S.x1();
-    if (x1 > -260 && x0 < D.Lc + 260) {
-      if (x1 < 20) a = Math.min(a, x1 - 72);
+    var a = -6, b = D.Lc + 6, x0 = S.x0(), x1 = S.x1(), i, rv = U.sstep(D.upBot + 3.4, D.upBot + 0.25, G.lv[2]);
+    /* いま押した浮き輪を見る（そのあいだは船よりこちら） */
+    var rs = LK.props.rings, ring = false;
+    for (i = 0; i < rs.length; i++) if (rs[i].pushT !== undefined && G.t - rs[i].pushT < 7) { ring = true; a = Math.min(a, rs[i].x - 26); b = Math.max(b, rs[i].x + 26); }
+    if (!ring && x1 > -260 && x0 < D.Lc + 260) {
+      if (x1 < 20 && rv < 0.2) a = Math.min(a, x1 - 72);
       else if (x0 > D.Lc - 20) b = Math.max(b, x0 + 72);
     }
-    if (LK.water.reveal > 0.2) b = U.lerp(b, Math.max(b, D.Lc + 80), U.sat(LK.water.reveal * 1.4));
+    if (rv > 0.2) { var kr = U.sat(rv * 1.4); b = U.lerp(b, Math.max(b, D.Lc + 95), kr); if (!ring) a = U.lerp(a, Math.min(70, b - 175), kr); }
     /* いまさわった門・どっと流れている門は、かならず見えるように */
     var fg = G.rush ? G.rush.gate : (G.lastGate && G.t - G.lastGateT < 8 ? G.lastGate : null);
     if (fg === GUt) b = Math.max(b, D.Lc + 30); else if (fg === GLt) a = Math.min(a, -30);
-    return [(a + b) * 0.5, U.clamp((b - a) / 164, 1, 1.7)];
+    return [(a + b) * 0.5, U.clamp((b - a) / 164, 1, 1.6)];
   }
   function playPose() {
     var p = mixPose(mixPose(PLAY_L, PLAY_LO, lowK), PLAY_P, aspK);
@@ -78,7 +81,7 @@
   /* さわらずに見ているときの構え（もとの、場面ごとの見せかた） */
   function cinePose() {
     var z = G.zone(), d = S.dir, lv = G.lv;
-    if (d < 0 || LK.water.reveal > 0.2) return playPose();
+    if (d < 0 || U.sstep(D.upBot + 3.4, D.upBot + 0.25, lv[2]) > 0.2) return playPose();
     if (z === 'down') return POSE.wait;
     if (z === 'gate' && S.x < D.Lc * 0.5) return mixPose(POSE.wait, POSE.close, U.sstep(-70, G.XIN, S.x));
     if (z === 'ch' && GUt.open < 0.05) {
@@ -216,6 +219,7 @@
       if (p.kind === 'ring') { PR.pushRing(p.r); return { k: 'ring' }; }
       if (p.kind === 'box') { PR.tapBox(p.b); return { k: 'box' }; }
       if (p.kind === 'item') { PR.tapItem(p.it); return { k: 'item' }; }
+      if (p.kind === 'cloud') { G.makeRain(); return { k: 'sky' }; }
       if (p.kind === 'house') { if (p.gt.hot > 0) G.cool(p.gt); else A.tick(); return { k: 'house' }; }
     }
     var sL = gateScore(GLt, x, y), sU = gateScore(GUt, x, y), sS = shipScore(x, y) * 0.95;

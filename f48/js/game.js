@@ -123,8 +123,8 @@
       var qL = G.GATE_K * eff(GL) * sq(l1 - l0);
       lv[1] = l1 + (qF + qU - qD - qL) * h;
       /* 上の運河：川から少しずつ水が来る。底のほうは狭いので、減りはじめると早い */
-      var pound = 0.03 + 0.14 * U.sat((10.5 - l2) / 3.5);
-      var inflow = 0.25 * U.sat((D.yU - l2) / 0.6) + (G.rain > 0 ? 0.55 : 0);
+      var pound = 0.05 + 0.14 * U.sat((10.5 - l2) / 3.5);
+      var inflow = 0.12 * U.sat((D.yU - l2) / 0.4) + (G.rain > 0 ? 0.55 : 0);
       lv[2] = Math.min(D.yU, l2 - (qF + qU) * pound * h + inflow * h);
       lv[2] = Math.max(D.upBot + 0.06, lv[2]);
       Q.F = qF; Q.U = qU; Q.D = qD; Q.L = qL;
