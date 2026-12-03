@@ -850,6 +850,9 @@
     if (c.st === 'idle' && tr && tr.boxes.length && !tr.ret) return { x: tr.x - 0.3, y: QY + 1.45 + TIER * tr.boxes.length, z: tr.z, kind: 'tap' };
     if (c.st === 'carry') { const tg = autoRow(c.box); if (tg) return { x: HX, y: surf(tg) + TIER * 0.5, z: tZ(tg), kind: 'tap' }; }
     if (c.st === 'over' && c.vCur < 0.1 && P.lowered < 3) { const p = CR.hangPos(c); return { x: HX, y: p.y - TIER * 0.5, z: p.z, kind: 'hold' }; }
+    /* 道をふさいでいる箱：つかんでどかそう */
+    const lb = P.ground[GSLOTS.indexOf(LANE)].boxes;
+    if (!c.box && c.st === 'idle' && lb.length) return { x: HX, y: QY + TIER * lb.length - TIER * 0.5, z: LANE, kind: 'tap' };
     if (!c.box && idle > 3.5) {
       for (let r = 0; r < S.NR; r++) { const b = S.topBox(r); if (b && b.tilt) return { x: HX, y: S.rowTop(r) - TIER * 0.5, z: S.rowZ(r) + S.oz, kind: 'tap' }; }
     }
