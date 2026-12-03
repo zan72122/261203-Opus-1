@@ -7,6 +7,7 @@
   var ctx = V.ctx;
   var mods = function () { return [SEI.fog, SEI.light, SEI.block, SEI.audio]; };
 
+  var Wd = SEI.world, Pp = SEI.props;
   var t0 = g.performance.now();
   S.init(); M.init();
   if (SEI.fog) SEI.fog.init();
@@ -15,6 +16,7 @@
   var t1 = g.performance.now();
   function bakeAll() {
     S.bake(); M.resize();
+    if (SEI.props) SEI.props.layout();
     if (SEI.light) SEI.light.resize();
     if (SEI.fog) SEI.fog.resize();
     if (SEI.block) SEI.block.resize();
@@ -36,21 +38,30 @@
   var autoTap = parseFloat(SEI.param('auto', '0')) || 0, autoT = 0;
   var speed = parseFloat(SEI.param('speed', '1')) || 1;
   function step(dt) {
-    if (autoTap > 0) { autoT -= dt; if (autoT <= 0) { autoT = autoTap; G.tap(V.W * (0.3 + Math.random() * 0.4), V.H * (0.4 + Math.random() * 0.3)); } }
+    if (autoTap > 0) { autoT -= dt; if (autoT <= 0) { autoT = autoTap; G.press('auto', V.W * (0.3 + Math.random() * 0.4), V.H * (0.4 + Math.random() * 0.3)); G.release('auto'); } }
     G.update(dt);
     M.updateDrops(dt, G);
     if (SEI.fog) SEI.fog.update(dt, G);
     if (SEI.light) SEI.light.update(dt, G);
     if (SEI.block) SEI.block.update(dt, G);
+    if (SEI.props) SEI.props.update(dt, G);
     if (SEI.audio) SEI.audio.update(dt, G);
     G.ev.length = 0;
+    levelStable = Math.abs(G.level - lastLevel) < 1e-4 ? levelStable + dt : 0; lastLevel = G.level;
   }
-  /* 氷の絵を、すきま時間に少しずつ作る */
+  var levelStable = 0, lastLevel = 0;
+  /* 氷の絵を、すきま時間に少しずつ作る（氷の高さが変わったら作りなおす） */
   function blockWork() {
     var Bk = SEI.block;
-    if (!Bk || Bk.ready) return;
-    if (G.phase === 'release' || G.phase === 'lift' || G.phase === 'after') Bk.finishNow();
-    else Bk.work(G.phase === 'idle' ? 9 : 6);
+    if (!Bk) return;
+    var ph = G.phase, h;
+    if (ph === 'idle' || ph === 'fill' || ph === 'freeze' || ph === 'frozen') h = G.P >= 0.25 || ph === 'frozen' ? G.iceTop : G.level;
+    else if (ph === 'release') h = G.iceTop;
+    else h = -1;
+    if (h > Wd.BOT + 0.03 && Math.abs(h - Bk.h) > 0.004 && (levelStable > 0.6 || ph === 'frozen' || ph === 'release')) Bk.setHeight(h);
+    if (Bk.ready) return;
+    if (G.blockShown()) Bk.finishNow();
+    else Bk.work(ph === 'idle' ? 9 : ph === 'frozen' || ph === 'release' ? 14 : 6);
   }
   if (jump > 0) { for (var s = 0; s < jump * 30; s++) step(1 / 30); }
   if (SEI.param('rt', '') === 'now' && SEI.block) SEI.block.finishNow();
@@ -63,26 +74,51 @@
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(S.bg, 0, 0);
     ctx.setTransform(d, 0, 0, d, 0, 0);
+    Pp.begin();
     S.drawFans(ctx, G.fanAng, G.fan);
+    Pp.drawCooler(ctx, G, t);
     if (Lt && !OFF.floor) Lt.drawFloor(ctx, G, t);
+    Pp.drawFloor(ctx, G, t);
+    Pp.drawLever(ctx, G, t, frameDt);
     if (Fg) Fg.draw(ctx, G, 'back');
+    Pp.drawBasket(ctx, G, t, 'back');
+    Pp.drawItems(ctx, G, t, 'home');
+    Pp.drawBasket(ctx, G, t, 'front');
     M.drawRigBack(ctx, G);
     M.drawInner(ctx, G);
-    var showBlock = Bk && (G.phase === 'release' || G.phase === 'lift' || G.phase === 'after') && G.liftY > 0.001;
-    if (showBlock) Bk.draw(ctx, G, t);
-    else if (!OFF.surf) M.drawSurface(ctx, G, t);
+    var resPhase = G.phase === 'lift' || G.phase === 'after' || G.phase === 'away';
+    if (G.blockShown()) { Bk.draw(ctx, G, t); Pp.drawItems(ctx, G, t, 'block'); }
+    else if (!(resPhase && G.liftY > 0.001) && !OFF.surf) { M.drawSurface(ctx, G, t); Pp.drawRipples(ctx, G, t); Pp.drawItems(ctx, G, t, 'mold'); }
+    Pp.drawSlush(ctx, G, t);
+    registerMold();
     M.drawShell(ctx, G, t);
+    Pp.drawDrain(ctx, G, t, frameDt);
+    Pp.drawSpill(ctx, G, t);
     M.drawDrops(ctx);
+    Pp.drawFaucet(ctx, G, t, frameDt);
     M.drawRig(ctx, G, t);
+    Pp.drawCart(ctx, G, t, frameDt);
+    Pp.drawPendant(ctx, G, t, frameDt);
+    Pp.drawItems(ctx, G, t, 'free');
+    Pp.drawParticles(ctx, G, t);
     if (Lt && !OFF.air) Lt.drawAir(ctx, G, t);
     if (Fg) Fg.draw(ctx, G, 'front');
     if (Lt && !OFF.sparks) Lt.drawSparks(ctx, G, t);
+    Pp.drawStars(ctx, G, t);
     drawUI(t);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    if (!OFF.hud) Pp.drawHUD(ctx, G, t);
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     if (!Fg && !OFF.vig) { ctx.fillStyle = vig; ctx.fillRect(0, 0, V.W, V.H); }
   }
 
+  /* 型・氷の当たり判定（小道具より優先は低い） */
+  function registerMold() {
+    var B = Wd.block, SH = Wd.shell;
+    if (G.blockShown() && G.phase !== 'away') Pp.hits.push({ k: 'block', i: 0, pr: 40, poly: Pp.boxHull(B.x0, B.y0, B.z0, B.x1, B.y1, B.z1, 14) });
+    else if (G.liftY < 0.05) Pp.hits.push({ k: 'mold', i: 0, pr: 35, poly: Pp.boxHull(SH.x0, 0, SH.z0, SH.x1, SH.y1, SH.z1, 8) });
+  }
   /* さわる合図（文字は使わない）：型のまわりに、やさしく広がる輪 */
   function ring(x, y, rx, ry, a, lw) {
     ctx.strokeStyle = 'rgba(235,246,255,' + a.toFixed(3) + ')'; ctx.lineWidth = lw;
@@ -92,7 +128,7 @@
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     var i;
-    if (G.phase === 'idle' && G.t > 2.0) {
+    if (G.phase === 'idle' && G.t > 2.0 && G.round === 1 && G.taps === 0) {
       var c0 = cam.p(0, SEI.world.block.y1, 0, [0, 0, 0]), e = cam.p(0.62, SEI.world.block.y1, 0, [0, 0, 0]);
       var rx = Math.abs(e[0] - c0[0]) * 1.25 + 20;
       for (i = 0; i < 2; i++) {
@@ -112,10 +148,14 @@
     e.preventDefault();
     if (SEI.audio) SEI.audio.unlock();
     var p = pos(e);
-    G.tap(p.x, p.y);
+    G.press(e.pointerId, p.x, p.y);
+    try { canvas.setPointerCapture(e.pointerId); } catch (er) {}
   }, { passive: false });
+  canvas.addEventListener('pointermove', function (e) { var p = pos(e); G.move(e.pointerId, p.x, p.y); });
   document.addEventListener('touchend', function () { if (SEI.audio) SEI.audio.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { if (SEI.audio) SEI.audio.unlock(); });
+  canvas.addEventListener('pointerup', function (e) { G.release(e.pointerId); if (SEI.audio) SEI.audio.unlock(); });
+  canvas.addEventListener('pointercancel', function (e) { G.release(e.pointerId); });
+  g.addEventListener('blur', function () { G.releaseAll(); });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
@@ -129,7 +169,7 @@
     V.resize(); bakeAll();
   }
   var forceResize = false;
-  document.addEventListener('visibilitychange', function () { if (SEI.audio) SEI.audio.pause(document.hidden); last = 0; });
+  document.addEventListener('visibilitychange', function () { if (SEI.audio) SEI.audio.pause(document.hidden); last = 0; G.releaseAll(); });
 
   /* ---------- 重いときは解像度を下げる ---------- */
   var qFix = parseFloat(SEI.param('q', '0')) || 0;
@@ -150,12 +190,13 @@
     else lastAdapt = now;
   }
 
-  var last = 0;
+  var last = 0, frameDt = 1 / 60;
   SEI.stats = { upd: 0, ren: 0, n: 0 };
   function frame(now) {
     g.requestAnimationFrame(frame);
     if (!last) last = now;
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    frameDt = dt;
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) doResize(); }
     var ta = g.performance.now();
     for (var k = 0; k < speed; k++) step(dt);
@@ -168,4 +209,23 @@
   }
   g.requestAnimationFrame(frame);
   SEI.render = render;
+  /* 確認用：小道具の当たり判定の中心をさわる（k：種類、i：番号、hold：秒） */
+  SEI.test = {
+    find: function (k, i) {
+      if (k === 'puddle') {
+        var w = i || (G.pud.main.area > 0.01 ? 'main' : 'front'), sh = Pp.pudGeo(w, G.pud[w].area);
+        var dz = w === 'main' ? -sh.R * 0.7 : 0;
+        return SEI.cam.p(sh.cx, 0.003, sh.cz + dz);
+      }
+      var hs = Pp.hits, best = null;
+      for (var j = 0; j < hs.length; j++) { var h = hs[j]; if (h.k === k && (i === undefined || h.i === i)) { if (!best || h.pr > best.pr) best = h; } }
+      if (!best) return null;
+      if (best.poly) { var cx = 0, cy = 0; best.poly.forEach(function (p) { cx += p[0] / best.poly.length; cy += p[1] / best.poly.length; }); return [cx, cy]; }
+      return [best.x, best.y];
+    },
+    tap: function (k, i) { var p = SEI.test.find(k, i); if (!p) return null; var h = G.press('t', p[0], p[1]); G.release('t'); return h.k; },
+    press: function (k, i) { var p = SEI.test.find(k, i); if (!p) return null; return G.press('h', p[0], p[1]).k; },
+    up: function () { G.release('h'); },
+    step: function (sec) { for (var s2 = 0; s2 < sec * 30; s2++) step(1 / 30); blockWork(); render(); }
+  };
 })(window);
