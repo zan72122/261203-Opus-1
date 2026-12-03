@@ -435,7 +435,7 @@
       if (i === 0) lamps = lamps.concat(drawNose(ctx, tr, false, dist));
       if (i === NC - 1) lamps = lamps.concat(drawNose(ctx, tr, true, dist).map(function (q) { q.rear = 1; return q; }));
       if ((NC === 16 ? (i === 4 || i === 12) : (i === 2 || i === 5)) && dist < 1500) drawPanto(ctx, tr, s2[0] + 6, dist);
-      if (tr.foam > 0.02 && dist < 400) drawFoam(ctx, tr, s2[0], s2[1], i);
+      if (tr.foam > 0.02 && dist < 400) drawFoam(ctx, tr, b0, b1, i);
     }
     SHINE = 0;
     tr.lamps = lamps;
@@ -443,16 +443,47 @@
   };
 
   /* あわ（洗車機を速く通ったとき）：車体の横に白いかたまり */
+  /* 洗車機のあわ：小さな玉のかたまり（下は少し青い影、上に光） */
+  var FT = [0, 0, 0];
   function drawFoam(ctx, tr, d0, d1, i) {
-    var r = U.rng(31 + i * 7), n = Math.round((d1 - d0) / 2.2 * tr.foam), xs = tr.x + 1.72;
-    ctx.fillStyle = 'rgba(252,253,255,0.95)';
-    ctx.beginPath();
+    var r = U.rng(31 + i * 7), n = Math.round((d1 - d0) / 2.0 * tr.foam), xs = tr.x + 1.74;
+    var c0 = S.light([255, 255, 255], 1, 0.3, 0, 0.95, FT), c1 = U.rgb(c0), c2 = U.rgb(S.light([150, 178, 220], 1, 0, 0, 0.6, FT));
+    var P = [];
     for (var k = 0; k < n; k++) {
-      var d = d0 + 1 + r() * (d1 - d0 - 2), y = YR + 0.9 + r() * 2.6, rr = 0.25 + r() * 0.45;
+      var d = d0 + 1 + r() * (d1 - d0 - 2), y = YR + 0.9 + r() * 2.6, rr = 0.24 + r() * 0.36;
       var q = cam.proj(xs, y, wz(tr, d)); if (!q) continue;
-      var R2 = rr * q.s; if (R2 < 0.6) continue;
-      ctx.moveTo(q.x + R2, q.y); ctx.arc(q.x, q.y, R2, 0, U.TAU);
+      var R2 = rr * q.s; if (R2 < 0.7) continue;
+      var m = 3 + (r() * 3 | 0);
+      for (var j = 0; j < m; j++) {
+        var a = j / m * U.TAU + r(), o = j ? R2 * (0.55 + r() * 0.35) : 0;
+        P.push(q.x + Math.cos(a) * o, q.y + Math.sin(a) * o * 0.8, R2 * (j ? 0.45 + r() * 0.35 : 0.75));
+      }
     }
+    if (i === 0) {
+      /* 鼻の上にも、こんもり */
+      var nn = Math.round(26 * tr.foam);
+      for (k = 0; k < nn; k++) {
+        var ks = 3 + (r() * (NS - 3) | 0), np = NOSEPTS[ks], jj = Math.round(NH * 0.45 + r() * (NH * 0.55 - 1));
+        var pp = np.r[Math.min(NH - 1, jj)];
+        var q2 = cam.proj(tr.x + pp[0] * (r() < 0.75 ? 1 : 0.3), YR + pp[1] + 0.05, wz(tr, np.d)); if (!q2) continue;
+        var R4 = (0.2 + r() * 0.3) * q2.s; if (R4 < 0.7) continue;
+        var m2 = 3 + (r() * 3 | 0);
+        for (var j2 = 0; j2 < m2; j2++) {
+          var a2 = j2 / m2 * U.TAU + r(), o2 = j2 ? R4 * (0.55 + r() * 0.35) : 0;
+          P.push(q2.x + Math.cos(a2) * o2, q2.y + Math.sin(a2) * o2 * 0.8, R4 * (j2 ? 0.45 + r() * 0.35 : 0.75));
+        }
+      }
+    }
+    if (!P.length) return;
+    var L;
+    ctx.fillStyle = c2; ctx.beginPath();
+    for (L = 0; L < P.length; L += 3) { ctx.moveTo(P[L] + P[L + 2], P[L + 1] + P[L + 2] * 0.18); ctx.arc(P[L], P[L + 1] + P[L + 2] * 0.18, P[L + 2], 0, U.TAU); }
+    ctx.fill();
+    ctx.fillStyle = c1; ctx.beginPath();
+    for (L = 0; L < P.length; L += 3) { ctx.moveTo(P[L] + P[L + 2] * 0.9, P[L + 1]); ctx.arc(P[L], P[L + 1], P[L + 2] * 0.9, 0, U.TAU); }
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath();
+    for (L = 0; L < P.length; L += 12) { var hr = P[L + 2] * 0.22; if (hr < 0.8) continue; ctx.moveTo(P[L] - P[L + 2] * 0.3 + hr, P[L + 1] - P[L + 2] * 0.35); ctx.arc(P[L] - P[L + 2] * 0.3, P[L + 1] - P[L + 2] * 0.35, hr, 0, U.TAU); }
     ctx.fill();
   }
 

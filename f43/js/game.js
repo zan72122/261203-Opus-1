@@ -14,6 +14,9 @@
   var VMAX = 79.2;            /* 285 km/h */
   var AUTO_FIRST = 10, AUTO_NEXT = 24;
   var TODS = [1.05, 1.4, 1.7, 1.86];
+  var LOC_CAM = [2.6, 1.5, -14], HOME_CAM = [1.7, 1.5, 0];   /* 自分の列車を見るときは、ホームの少し奥から */
+  if (SK.param('lc', '')) { var lcv = SK.param('lc', '').split(',').map(parseFloat); LOC_CAM = [lcv[0], 1.5, lcv[1]]; }
+  var LOC_LOOK = parseFloat(SK.param('ll', '40')), LOC_ZOOM = parseFloat(SK.param('lz', '1')), LOC_PITCH = parseFloat(SK.param('lp', '5')) * D;
   var LOCAL_TIP = -9;         /* 停車した自分の列車の鼻先（運転台が z=0） */
 
   G.init = function () {
@@ -79,10 +82,11 @@
       var rain = SK.param('rain', '') ? SK.param('rain', '') === '1' : (G.dayRides > 0 && Math.random() < 0.4);
       G.rideNight = G.tod >= 1.55;
       UI.newList = [];
-      CB.start({ rain: rain, shine: UI.data.shine, onFinish: rideDone });
+      CB.start({ rain: rain, shine: UI.data.shine, onFinish: rideDone, onResult: giveStickers });
     });
   }
   G.startRide = startRide;
+  G.rideDone = function (r) { rideDone(r); };
 
   var LOG2STK = {
     wash_shiny: 'wash_shiny', wash_ok: 'wash_ok', wash_foam: 'wash_foam', wash_bubbles: 'bubbles', wash_double: 'wash_double',
@@ -92,12 +96,16 @@
     bump: 'bump', charmSpin: 'charmSpin', slip: 'slip', soapMax: 'soapMax', bubbles: 'bubbles'
   };
   /* 運転が終わった：シール・列車の状態を保存して、ホームへもどる */
-  function rideDone(res) {
-    var i;
-    for (i = 0; i < res.log.length; i++) if (LOG2STK[res.log[i]]) UI.add(LOG2STK[res.log[i]]);
+  /* 止まってドアをあけた：シールをわたす（結果の画面にならぶ） */
+  function giveStickers(res) {
+    if (res.given) return; res.given = 1;
+    for (var i = 0; i < res.log.length; i++) if (LOG2STK[res.log[i]]) UI.add(LOG2STK[res.log[i]]);
     if (res.smoothStop) UI.add('stop_smooth');
     if (res.rain) UI.add('rain');
     if (G.rideNight) UI.add('night');
+  }
+  function rideDone(res) {
+    giveStickers(res);
     var sh = UI.data.shine, foam = 0;
     switch (res.wash) {
       case 'shiny': sh = Math.max(1, sh * 0.5 + 0.9); break;
@@ -112,12 +120,12 @@
     G.last = res; G.rides++; G.dayRides++;
     fadeTo(function () {
       CB.stop(); G.mode = 'platform'; ST.zMax = 3200;
-      cam.x = 1.7; cam.y = 1.5; cam.z = 0; cam.shx = cam.shy = 0; cam.horizonFrac = cam.horizonFrac0;
+      cam.x = LOC_CAM[0]; cam.y = LOC_CAM[1]; cam.z = LOC_CAM[2]; cam.shx = cam.shy = 0; cam.horizonFrac = cam.horizonFrac0;
       var tr = TN.make({ x: ST.TR[0], z: LOCAL_TIP, v: 0, ncar: 8, shine: sh, foam: foam });
       tr.vT = 0; tr.light = 1; tr.doorsT = 1; tr.doors = 0.6; tr.pantoT = 1;
       G.train = tr;
-      G.phase = 'local'; G.phaseT = 0; G.idle = 0; G.departWant = 0;
-      G.yaw = -34 * D; G.yawV = 0; G.zoom = 1; G.zoomV = 0; G.pitchT = G.pitch = -1.2 * D;
+      G.phase = 'local'; G.phaseT = 0; G.idle = 0; G.departWant = 0; G.pantoTw = 1.5; G.pantoTouched = 0;
+      G.yaw = angTo(tr.x, tr.z + LOC_LOOK); G.yawV = 0; G.zoom = LOC_ZOOM; G.zoomV = 0; G.pitchT = G.pitch = LOC_PITCH;
       G.todT = Math.min(1.86, G.todT + 0.28);
       emit('doorOpen');
       if (res.stop === 'perfect') { F.stars2(cam.W * 0.4, cam.H * 0.45, 40, cam.W * 0.6); emit('perfect'); }
@@ -150,7 +158,7 @@
   function tapPanto(pt) {
     var tr = G.train, t = G.t;
     G.pantoTaps.push(t); while (G.pantoTaps.length && t - G.pantoTaps[0] > 4) G.pantoTaps.shift();
-    tr.pantoT = tr.pantoT > 0.5 ? 0 : 1;
+    tr.pantoT = tr.pantoT > 0.5 ? 0 : 1; G.pantoTouched = 1;
     for (var i = 0; i < pt.length; i++) F.emit3('spark', pt[i][0], ST.YR + 5.0, pt[i][2], tr.pantoT ? 7 : 3, { sp: 1.6, vy: 0.6, max: 0.7, s: 0.12 });
     emit('spark', { big: 0 }); UI.add('spark');
     if (G.pantoTaps.length >= 5) {
@@ -268,17 +276,24 @@
         break;
       case 'local':
         /* 自分の列車：ドアがあいて、ピカピカ／あわ。さわる場所で、警笛・パンタ・発車 */
-        yawT = -34 * D; rate = 1.4;
+        yawT = angTo(tr.x, tr.z + LOC_LOOK); rate = 1.4; zoomT = LOC_ZOOM; pitchT = LOC_PITCH;
         if (tr.foam > 0.3 && Math.random() < dt * 3 * tr.foam) F.emit3('bubble', tr.x + 1.8, ST.YR + 1 + Math.random() * 2.5, tr.z + 10 + Math.random() * 120, 1, { sp: 0.3, vy: 0.4, max: 5, s: 0.25 });
         if (!G.departWant && G.idle > 14) tryDepart();
         if (G.departWant && G.t - G.departT > 1.8) {
           if (tr.panto > 0.9) { G.phase = 'depart'; G.phaseT = 0; tr.vT = 46; tr.light = 1; emit('depart'); }
         }
         if (G.pantoHint > 0) G.pantoHint -= dt;
+        /* 屋根のパンタグラフが、ときどき小さくキラッ（まださわっていなければ）＝さわれる合図 */
+        G.pantoTw -= dt;
+        if (G.pantoTw <= 0 && !G.pantoTouched && tr.pantoTop && tr.pantoTop.length) {
+          G.pantoTw = 3.2;
+          var pq = tr.pantoTop[tr.pantoTop.length - 1];
+          F.emit3('spark', pq[0], pq[1] + 0.1, pq[2], 3, { sp: 0.7, vy: 0.5, max: 0.6, s: 0.14 });
+        }
         break;
       case 'depart':
         G.rumble = 0.4;
-        yawT = U.clamp(angTo(tr.x, tailZ), -160 * D, -34 * D); rate = 2.6;
+        yawT = U.clamp(angTo(tr.x, tailZ), -160 * D, -4 * D); rate = 2.6;
         if (tr.foam > 0.05 && Math.random() < dt * 12 * tr.foam) F.emit3('bubble', tr.x + 1.8, ST.YR + 1.5 + Math.random() * 2, tr.z + Math.random() * tr.len, 1, { sp: 0.6, vy: 0.6, vz: tr.v * 0.15, max: 4, s: 0.3 });
         if (tailZ < cam.z - 60 && G.phaseT > 3) { yawT = G.base; rate = 0.9; }
         if (G.phaseT > 9) {
@@ -307,6 +322,10 @@
         break;
     }
     if (G.phase !== 'pass' && G.phase !== 'after' && G.phase !== 'depart') G.rumble = 0;
+    /* 立つ場所：自分の列車のときだけホームの奥へ。発車したら、ゆっくり歩いてもどる */
+    var cp = G.phase === 'local' || (G.phase === 'depart' && G.phaseT < 4.5) ? LOC_CAM : HOME_CAM;
+    var ck = 1 - Math.exp(-dt * 0.7);
+    cam.x += (cp[0] - cam.x) * ck; cam.y += (cp[1] - cam.y) * ck; cam.z += (cp[2] - cam.z) * ck;
 
     /* カメラ：ばねでなめらかに */
     var k = rate, dy = yawT - G.yaw;

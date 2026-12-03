@@ -22,7 +22,7 @@
     if (!ICON[k]) return false;
     var first = !UI.data.stickers[k];
     UI.data.stickers[k] = (UI.data.stickers[k] || 0) + 1;
-    if (first) { UI.newList.push(k); UI.newT = 0; UI.flash[k] = 1; }
+    if (first) { UI.newList.push(k); UI.newT = 0; UI.flash[k] = 1; if (SK.game && SK.game.emit) SK.game.emit('sticker'); }
     UI.save();
     return first;
   };

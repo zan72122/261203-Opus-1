@@ -138,13 +138,153 @@
     o.connect(gg); gg.connect(p); p.connect(master); o.start(t); o.stop(t + 0.15);
   }
 
+  /* ---------- 運転・イタズラの音（どれも小さめ・やわらかく。こわい音は使わない） ---------- */
+  function tone(f0, f1, t, a, dur, type, dest) {
+    var o = C.createOscillator(), gg = C.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t); if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.9);
+    gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(a, t + Math.min(0.02, dur * 0.2));
+    gg.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    o.connect(gg); gg.connect(dest || master); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function nz(t, a, dur, type, f, q, rate, f1) {
+    var sN = C.createBufferSource(); sN.buffer = noiseBuf; sN.playbackRate.value = rate || 1;
+    var fl = C.createBiquadFilter(); fl.type = type || 'bandpass'; fl.frequency.setValueAtTime(f, t); if (q) fl.Q.value = q;
+    if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    var gg = C.createGain(); gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(a, t + Math.min(0.015, dur * 0.3));
+    gg.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    sN.connect(fl); fl.connect(gg); gg.connect(master); sN.start(t, Math.random() * 1.5); sN.stop(t + dur + 0.05);
+  }
+  function notes(list, t, a, step, dur) {
+    for (var i = 0; i < list.length; i++) if (list[i]) bell(list[i], t + i * step, a, dur || 0.6);
+  }
+  function crackle(t, n, a) {
+    for (var i = 0; i < n; i++) nz(t + Math.random() * 0.25 * Math.sqrt(n), a * (0.5 + Math.random() * 0.5), 0.025 + Math.random() * 0.03, 'highpass', 2500 + Math.random() * 2500, 0.7, 1.3);
+  }
+  function blip(t, f, a) { tone(f, f * 2.2, t, a, 0.09, 'sine'); }
+  var lastEv = {};
   A.event = function (name, data) {
     if (!C || C.state !== 'running') return;
+    var t = C.currentTime + 0.02, i;
+    /* 同じ音が続けて鳴りすぎないように */
+    if (lastEv[name] && t - lastEv[name] < 0.06) return;
+    lastEv[name] = t;
     try {
-      if (name === 'chime') chime();
-      else if (name === 'horn') horn(1.1);
-      else if (name === 'nose') { boom(0.32); gust(0.16, 1.6); }
-      else if (name === 'tail') { gust(0.26, 2.6); }
+      switch (name) {
+        case 'chime': chime(); break;
+        case 'horn': horn(1.1); break;
+        case 'nose': boom(0.32); gust(0.16, 1.6); break;
+        case 'tail': gust(0.26, 2.6); break;
+        /* 自分の列車の警笛・メロディ */
+        case 'horn2': { var hf = hornF, hl = A.hornLevel; hornF = 1; A.hornLevel = 0.62; horn(0.8); hornF = hf; A.hornLevel = hl; break; }
+        case 'melody': notes([784, 988, 1175, 988, 1319, 0, 1175, 1568], t, 0.075, 0.16, 0.7); break;
+        /* うごけない：ブッブー（ひくく、短く） */
+        case 'buzz': tone(196, 190, t, 0.05, 0.12, 'triangle'); tone(196, 175, t + 0.17, 0.05, 0.16, 'triangle'); break;
+        case 'click': nz(t, 0.08, 0.03, 'highpass', 3000, 0.5, 1); tone(1600, 1200, t, 0.02, 0.04); break;
+        case 'pantoUp': tone(330, 660, t, 0.04, 0.35, 'triangle'); crackle(t + 0.3, 3, 0.05); break;
+        case 'pantoDown': tone(560, 280, t, 0.04, 0.32, 'triangle'); break;
+        /* パンタの火花：パチパチ（小さく） */
+        case 'spark': crackle(t, data && data.big ? 12 : 4, data && data.big ? 0.07 : 0.05); if (data && data.big) notes([1568, 2093, 2637], t + 0.1, 0.03, 0.08, 0.4); break;
+        /* ブレーカー：ポコン、モーターがしずかになる */
+        case 'breaker': tone(520, 300, t, 0.06, 0.18, 'sine'); tone(390, 196, t + 0.12, 0.05, 0.5, 'sine'); crackle(t, 5, 0.05); break;
+        /* 洗車機 */
+        case 'washOn': notes([880, 1175], t, 0.06, 0.12, 0.35); break;
+        case 'washIn': nz(t, 0.09, 0.9, 'bandpass', 1400, 0.8, 1, 500); break;
+        case 'washOut': {
+          var r = data && data.res;
+          if (r === 'shiny' || r === 'double') notes([1319, 1568, 1976, 2637], t, 0.06, 0.09, 0.8);
+          else if (r === 'foam' || r === 'bubbles') { for (i = 0; i < 6; i++) blip(t + i * 0.09, 380 + Math.random() * 300, 0.05); }
+          else notes([1047, 1319], t, 0.05, 0.12, 0.5);
+          break;
+        }
+        case 'bubbles': for (i = 0; i < 10; i++) blip(t + i * 0.07 + Math.random() * 0.04, 300 + Math.random() * 500, 0.045); break;
+        /* 止まるときのガックン・車止めのトン（ひくく、やわらかく） */
+        case 'jolt': tone(110, 70, t, 0.12, 0.25, 'sine'); nz(t, 0.06, 0.18, 'lowpass', 400, 0.5, 0.6); break;
+        case 'bump': tone(130, 80, t, 0.1, 0.22, 'sine'); notes([659], t + 0.12, 0.04, 0.1, 0.4); break;
+        /* ATC：ピンポン → ブレーキ */
+        case 'atc': notes([1319, 1047], t, 0.05, 0.22, 0.6); break;
+        case 'perfect': notes([1047, 1319, 1568, 2093, 1568, 2093], t, 0.07, 0.11, 0.9); break;
+        case 'arrive': notes([1047, 1319], t, 0.05, 0.14, 0.6); break;
+        /* 行き過ぎ「あれれ？」・足りない「もうちょっと」 */
+        case 'oops': tone(660, 620, t, 0.05, 0.16, 'triangle'); tone(560, 440, t + 0.2, 0.05, 0.32, 'triangle'); break;
+        case 'oops2': tone(440, 470, t, 0.05, 0.14, 'triangle'); tone(523, 660, t + 0.18, 0.05, 0.25, 'triangle'); break;
+        case 'doorOpen': nz(t, 0.08, 0.7, 'bandpass', 2200, 0.6, 1, 900); notes([1319, 1047], t + 0.5, 0.045, 0.2, 0.6); break;
+        case 'wiper': nz(t, 0.04, 0.25, 'bandpass', 1800, 1.2, 1); break;
+        case 'wipe': nz(t, 0.06, 0.22, 'bandpass', 1200, 1.4, 1.2, 2400); break;
+        case 'clink': bell(2349, t, 0.05, 0.35); bell(3136, t + 0.04, 0.025, 0.25); break;
+        case 'splash': nz(t, 0.08, 0.25, 'bandpass', 900, 1.1, 1, 400); blip(t + 0.05, 420, 0.04); blip(t + 0.12, 560, 0.03); break;
+        case 'jingle': notes([2093, 2637, 2349], t, 0.03, 0.05, 0.3); break;
+        case 'whoosh': nz(t, 0.05, 0.6, 'bandpass', 600, 0.7, 1, 1600); break;
+        case 'chime2': notes([784, 1047, 1319], t, 0.06, 0.13, 0.7); break;
+        /* 発車の合図（ホーム）：やさしいメロディ */
+        case 'bell': notes([1047, 1175, 1319, 1568, 1319, 1568, 2093], t, 0.05, 0.15, 0.6); break;
+        case 'depart': gust(0.1, 2.2); break;
+        case 'sticker': tone(880, 1760, t, 0.05, 0.14, 'sine'); bell(1760, t + 0.1, 0.035, 0.5); break;
+        /* 夜の終わり方 */
+        case 'ending': {
+          var k = data && data.kind, sc = k === 'end_perfect' ? [523, 659, 784, 1047, 784, 1047, 1319] : k === 'end_bubble' ? [659, 784, 988, 784, 659, 523] : k === 'end_sway' ? [523, 494, 440, 392, 440, 523] : [659, 784, 880, 1047, 880, 784];
+          notes(sc, t + 0.2, 0.05, 0.32, 1.4); break;
+        }
+        case 'firework': tone(300, 900, t, 0.025, 0.35, 'sine'); crackle(t + 0.4, 8, 0.04); notes([1568 + Math.random() * 400], t + 0.38, 0.03, 0.1, 0.6); break;
+        case 'twinkle': notes([2093 + Math.random() * 300, 2637 + Math.random() * 300], t, 0.025, 0.09, 0.5); break;
+        case 'morning': notes([523, 659, 784, 1047], t + 0.3, 0.05, 0.25, 1.4); for (i = 0; i < 4; i++) chirp(t + 1.4 + i * 0.16, 3000, 0.3); break;
+      }
+    } catch (e) { }
+  };
+
+  /* ---------- 運転台：モーター・走る音・ブレーキ・つなぎ目・洗車機・雨（毎フレーム） ---------- */
+  var cb = null, jointS = 0;
+  function cabSetup() {
+    cb = {};
+    cb.mot = C.createOscillator(); cb.mot.type = 'sawtooth';
+    cb.mot2 = C.createOscillator(); cb.mot2.type = 'triangle';
+    cb.motF = C.createBiquadFilter(); cb.motF.type = 'lowpass'; cb.motF.frequency.value = 900; cb.motF.Q.value = 0.7;
+    cb.motG = C.createGain(); cb.motG.gain.value = 0;
+    var m2g = C.createGain(); m2g.gain.value = 0.6;
+    cb.mot.connect(cb.motF); cb.mot2.connect(m2g); m2g.connect(cb.motF); cb.motF.connect(cb.motG); cb.motG.connect(master);
+    cb.mot.start(); cb.mot2.start();
+    function nl(type, f, q, rate) {
+      var fl = C.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      var gg = C.createGain(); gg.gain.value = 0; noiseSrc(rate).connect(fl); fl.connect(gg); gg.connect(master); return [gg, fl];
+    }
+    var a = nl('lowpass', 300, 0.4, 0.7); cb.roll = a[0]; cb.rollF = a[1];
+    a = nl('bandpass', 1200, 0.5, 1); cb.wind = a[0]; cb.windF = a[1];
+    a = nl('bandpass', 3800, 1.4, 1.1); cb.brk = a[0];
+    a = nl('bandpass', 420, 1.2, 0.8); cb.wash = a[0]; cb.washF = a[1];
+    a = nl('highpass', 5000, 0.4, 1.2); cb.rain = a[0];
+  }
+  A.updateCab = function (dt, st) {
+    if (!C || C.state !== 'running') return;
+    var now = C.currentTime;
+    try {
+      if (!st) {
+        if (cb) { cb.motG.gain.setTargetAtTime(0, now, 0.2); cb.roll.gain.setTargetAtTime(0, now, 0.3); cb.wind.gain.setTargetAtTime(0, now, 0.3); cb.brk.gain.setTargetAtTime(0, now, 0.1); cb.wash.gain.setTargetAtTime(0, now, 0.3); cb.rain.gain.setTargetAtTime(0, now, 0.4); }
+        return;
+      }
+      if (!cb) cabSetup();
+      var v = Math.abs(st.v), vk = U.sat(v / 75), pw = Math.max(0, st.lever), bk = Math.max(0, -st.lever) + (st.atc ? 0.6 : 0);
+      var on = st.pantoA > 0.95 && !st.breaker;
+      /* モーター：速さで音が上がる（力行中は大きく） */
+      var f = 160 + v * 16 + (v > 25 ? -150 : 0) + (v > 50 ? -170 : 0);
+      cb.mot.frequency.setTargetAtTime(f, now, 0.08); cb.mot2.frequency.setTargetAtTime(f * 1.5, now, 0.08);
+      cb.motG.gain.setTargetAtTime(on ? (0.012 + 0.03 * pw) * U.sat(v / 3 + pw * 0.5) * (1 - 0.4 * vk) : 0, now, 0.1);
+      cb.roll.gain.setTargetAtTime(0.11 * Math.sqrt(vk), now, 0.2);
+      cb.rollF.frequency.setTargetAtTime(200 + 500 * vk, now, 0.3);
+      cb.wind.gain.setTargetAtTime(0.06 * vk * vk, now, 0.3);
+      cb.brk.gain.setTargetAtTime(0.025 * U.sat(bk) * U.sat(v / 4), now, 0.08);
+      cb.wash.gain.setTargetAtTime(st.wash.inside && SK.route.wash.on ? 0.07 : 0, now, 0.15);
+      cb.washF.frequency.setTargetAtTime(380 + 120 * Math.sin(st.t * 9), now, 0.03);
+      cb.rain.gain.setTargetAtTime(st.rain ? 0.025 : 0, now, 0.5);
+      /* レールのつなぎ目：タタン…タタン（ゆっくりなときだけ。速いと気にならない） */
+      jointS += v * dt;
+      if (jointS > 25) {
+        jointS -= 25;
+        if (v > 1.5 && v < 40) {
+          var a = 0.05 * U.sat(v / 10) * (1 - v / 40);
+          nz(now + 0.01, a, 0.07, 'lowpass', 500, 0.6, 0.8);
+          nz(now + 0.01 + 2.5 / v, a, 0.07, 'lowpass', 500, 0.6, 0.8);
+        }
+      }
     } catch (e) { }
   };
 

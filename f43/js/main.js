@@ -28,6 +28,13 @@
     var cs0 = parseFloat(SK.param('cs', '')); if (!isNaN(cs0)) { CB.state().s = cs0; CB.state().v = parseFloat(SK.param('cv', '0')) || 0; }
     G.fade = null;
   }
+  /* 確かめ用：?local=洗車の結果 で運転後のホームから */
+  if (SK.param('local', '')) {
+    G.passes = Math.max(G.passes, 1); G.tod = G.todT = parseFloat(SK.param('tod', '0.6')) || 0;
+    G.rideNight = G.tod >= 1.55;
+    G.rideDone({ wash: SK.param('local', ''), log: [], foam: 0, rain: 0, stop: 'good' });
+    G.fade.a = 1; G.fade.cb(); G.fade.cb = null; G.fade.dir = -1; G.fade.a = 0.01;
+  }
   function step(dt) {
     G.update(dt);
     F.update(dt, G.mode === 'cab' ? null : G.train, G.t);

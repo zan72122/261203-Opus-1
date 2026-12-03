@@ -26,7 +26,7 @@
       curve: -1, curveMax: 0, curves: [], bigT: 0,
       stop: { state: 'run', e: 0, tries: 0, still: 0, jolt: 0, smooth: 0 },
       atc: 0, wet: o.rain ? 1 : 0, rain: !!o.rain, slip: 0, horn: [], hornT: -9, melodyT: -9, buzzT: -9,
-      bumped: 0, pantoUpSpark: 1, result: null, doneT: -1, hintLever: 1, hintWash: 1, wiggle: {}, shine0: o.shine || 0, finish: o.onFinish || null,
+      bumped: 0, pantoUpSpark: 1, result: null, doneT: -1, hintLever: 1, hintWash: 1, wiggle: {}, shine0: o.shine || 0, finish: o.onFinish || null, onResult: o.onResult || null,
       log: []
     };
     R.wash.on = 0; R.wash.spin = 0; R.wash.brushIn = 0; R.wash.soap = 1;
@@ -187,6 +187,11 @@
     if (st.panto && !st.breaker && st.pantoA > 0.9 && !st.pantoUpSpark) { st.pantoUpSpark = 1; sparkBurst(6, 0); }
     if (!(st.panto && !st.breaker)) st.pantoUpSpark = 0;
     if (st.tired > 0) st.tired -= dt;
+    /* ブレーカー：パンタのボタンで直せる（光って知らせる）。気づかなくても、しばらくすると自分でもどる */
+    if (st.breaker) {
+      st.breakerT = (st.breakerT || 0) + dt;
+      if (st.breakerT > 9) { st.breaker = 0; st.breakerT = 0; emit('pantoUp'); }
+    } else st.breakerT = 0;
     var powerOK = st.pantoA > 0.95 && !st.doors && st.contactOK !== 0;
     /* 力 */
     var a = 0, wetK = st.wet ? 0.68 : 1;
@@ -274,10 +279,10 @@
     /* お茶 */
     var te = st.tea;
     var tf = (-st.alat * 0.06 - st.alon * 0.03) - te.tilt;
-    te.tiltV += (tf * 40 - te.tiltV * 4) * dt + (ex > 1.6 ? (rnd() - 0.5) * ex * 0.4 : 0);
+    te.tiltV += (tf * 40 - te.tiltV * 5) * dt + (ex > 1.6 ? (rnd() - 0.5) * ex * 0.4 : 0);
     te.tilt += te.tiltV * dt;
     if (!te.down) {
-      var thr = 0.12 + 0.3 * (1 - te.lvl);
+      var thr = 0.2 + 0.3 * (1 - te.lvl);
       if (Math.abs(te.tilt) > thr && te.lvl > 0.1) {
         var spill = (Math.abs(te.tilt) - thr) * dt * 2.2;
         te.lvl = Math.max(0.05, te.lvl - spill); te.puddle = Math.min(1, te.puddle + spill * 1.6);
@@ -421,6 +426,7 @@
     else if (sp.res === 'perfect' || (sp.res === 'good' && !sp.jolt)) stars = 2;
     st.result.stars = stars;
     st.doneT = st.t;
+    if (st.onResult) st.onResult(st.result);
   }
 
   /* ---------- カメラ ---------- */
@@ -749,8 +755,8 @@
     ctx.fillStyle = '#20262f'; ctx.beginPath(); ctx.arc(x, y, r * 1.04, 0, U.TAU); ctx.fill();
     ctx.fillStyle = S.pal.night > 0.3 ? '#dfe8f2' : '#f4f6f8'; ctx.beginPath(); ctx.arc(x, y, r * 0.95, 0, U.TAU); ctx.fill();
     /* 色の帯 */
-    var vt = targetSpeed();
-    var bands = [[0, Math.min(vt, VMAX), '#6fd17a'], [Math.min(vt, VMAX), Math.min(VMAX, vt * 1.42), '#f6c94a'], [Math.min(VMAX, vt * 1.42), VMAX, '#f28a6a']];
+    var vt = Math.max(targetSpeed(), VMAX * 0.07);   /* 止まる直前でも、はじっこは みどり */
+    var bands = [[0, Math.min(vt, VMAX), '#6fd17a'], [Math.min(vt, VMAX), Math.min(VMAX, vt * 1.42 + VMAX * 0.03), '#f6c94a'], [Math.min(VMAX, vt * 1.42 + VMAX * 0.03), VMAX, '#f28a6a']];
     ctx.lineWidth = r * 0.16;
     for (var i = 0; i < 3; i++) {
       if (bands[i][1] <= bands[i][0] + 0.1) continue;
