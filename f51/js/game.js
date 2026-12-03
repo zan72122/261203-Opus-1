@@ -18,6 +18,7 @@
   var BRK = [0, 0.75, 1.4, 2.5];
   var VC = [0, 0, 20, 20, 19, 15, 11, 8, 6];   /* 両数ごとの、カーブで出せる速さ */
   var SEA0 = 380, SEA1 = 1400;                 /* 1周のうち海の上（距離） */
+  var SEA_REST = 760;                          /* 自動で海の上に一休みする場所（出発からの距離） */
 
   /* ---------- スタンプ（保存） ---------- */
   G.STAMPS = ['perfect', 'ok', 'meh', 'back', 'safety', 'doorfix', 'bounce', 'lean', 'heat', 'lurch',
@@ -99,6 +100,8 @@
     G.heat = 0; G.over = 0; G.lean = 0; G.dragT = 0; G.drag = 0; G.curve = 0; G.vlim = 26; G.curveAhead = 0;
     G.auto = true; G.manual = false; G.idle = 0;
     G.autoClose = -1; G.autoGo = -1;
+    /* さわらずに見ているときも、周ごとに少しちがう：2周目ごとに海の上で一休み（カモメがとまりに来る） */
+    G.autoSea = G.cycle % 2 === 0 ? 1 : 0; G.seaWait = 0;
     G.tail = null;
     G.trip = { got: {}, passes: 0, faults: 0, hard: 0, grade: null, adjusted: false, opened: {}, graded: {}, reacted: {}, passed: {} };
     G.trip.opened[k0] = 1; G.trip.graded[k0] = 1;
@@ -329,6 +332,11 @@
     }
     if (G.fault && G.ft > 18 && G.idle > 12) autoRepair();
     if (!G.auto) return;
+    /* 海の上の一休み：しばらく止まって、また出発 */
+    if (G.autoSea === 1 && Math.abs(tr.v) < 0.05 && Math.abs(tr.s - G.s0 - SEA_REST) < 1.5) {
+      G.seaWait += dt;
+      if (G.seaWait > 10) { G.autoSea = 2; G.autoGo = 0; AU().chime(); }
+    }
     var atSt = Math.abs(G.e) < 6 && Math.abs(tr.v) < 0.05;
     if (atSt && G.doorT > 0.5 && G.autoClose < 0 && !G.tail && !G.fault) {
       /* 駅：扉が開いていたら、しばらくして閉める（さわって遊んでいるあいだは待つ） */
@@ -355,6 +363,7 @@
     var past = tr.s - stopS(k);
     if ((k === G.k0 && G.D < R.LS * 0.5) || past > 2 || (past > -0.5 && G.autoGo < 2)) k++;
     var dist = stopS(k) - tr.s;
+    if (G.autoSea === 1) { var ds = G.s0 + SEA_REST - tr.s; if (ds > -1) dist = Math.min(dist, ds); else G.autoSea = 0; }
     var u = G.u, lim = u < 400 ? 17 : u < 1390 ? 21 : 14;
     if (G.autoGo < 0 && v < 0.05) return 0;
     var vb = Math.sqrt(2 * 0.9 * Math.max(0, dist)) + 0.15;
