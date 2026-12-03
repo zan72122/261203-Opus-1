@@ -118,18 +118,26 @@
   };
 
   /* ---------- 画面の大きさが変わったとき ---------- */
-  M.resize = function () {
-    /* 凍った面の絵を、画面の遠近に合わせて焼きこむ */
+  M.resize = function () { M.bakeIce(B.y1); M.ripPat = null; };
+  /* 凍った面の絵を、画面の遠近に合わせて焼きこむ（水の高さが変わったら焼きなおす） */
+  M.bakeIce = function (wy) {
+    WY = wy;
     var pts = V.proj([[B.x0, WY, B.z0], [B.x1, WY, B.z0], [B.x1, WY, B.z1], [B.x0, WY, B.z1]]);
     var mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9, d = V.dpr;
     for (var i = 0; i < 4; i++) { mnx = Math.min(mnx, pts[i][0]); mxx = Math.max(mxx, pts[i][0]); mny = Math.min(mny, pts[i][1]); mxy = Math.max(mxy, pts[i][1]); }
     var dx0 = Math.floor(mnx * d) - 2, dy0 = Math.floor(mny * d) - 2, dw = Math.ceil(mxx * d) + 2 - dx0, dh = Math.ceil(mxy * d) + 2 - dy0;
     var cv = U.canvas(dw, dh), c = cv.getContext('2d');
     V.drawPlaneTex(c, M.iceTex, WY, B.x0, B.z0, B.x1, B.z1, dy0 / d, (dy0 + dh) / d, dx0 / d, (dx0 + dw) / d, 1.5, d, dx0 / d, dy0 / d);
-    M.iceScr = cv; M.iceAt = [dx0, dy0];
+    M.iceScr = cv; M.iceAt = [dx0, dy0]; M.iceY = wy;
     M.surfA = V.localAffine([0, WY, 0], [1, 0, 0], [0, 0, 1]);
-    M.ripPat = null;
   };
+  var bakeAt = -9;
+  function syncLevel(G) {
+    WY = B.y1;
+    if (Math.abs(WY - M.iceY) > 0.004 && G.t - bakeAt > 0.3) { bakeAt = G.t; M.bakeIce(WY); }
+    M.surfA = V.localAffine([0, WY, 0], [1, 0, 0], [0, 0, 1]);
+  }
+  M.syncLevel = syncLevel;
 
   /* ---------- 開いている水面の形（uv = 世界の x, z） ---------- */
   var HX = (B.x1 - B.x0) * 0.5, HZ = (B.z1 - B.z0) * 0.5;
@@ -176,6 +184,7 @@
 
   /* ---------- 型の内側のかべ（水面より上・奥と右） ---------- */
   M.drawInner = function (c, G) {
+    syncLevel(G);
     var L = G.liftY, y0 = Math.max(WY, SH.y0 + L), y1 = SH.y1 + L;
     if (L > 0.001) y0 = SH.y0 + L;
     var fr = G.frost;
@@ -203,20 +212,72 @@
   };
 
   /* ---------- 水面と凍った面 ---------- */
+  /* 形 q の開いた水面のふちを、その場でパスにする */
+  function pathShapeQ(c, qq, t, ccw) {
+    var sh = openShape(qq, t), o = [0, 0], i, first = true;
+    for (var k = 0; k < NP; k++) {
+      i = ccw ? (NP - k) % NP : k;
+      openPoint(sh, i / NP * U.TAU, t, o);
+      cam.p(o[0], WY, o[1], tmp);
+      if (first) { c.moveTo(tmp[0], tmp[1]); first = false; } else c.lineTo(tmp[0], tmp[1]);
+    }
+    c.closePath();
+    return sh;
+  }
+  var dispCol = [1, 1, 1], dispConc = 0;
   M.drawSurface = function (c, G, t) {
-    var q = G.P, d = V.dpr;
+    syncLevel(G);
+    var hollow = G.hollowP > 0 && !G.tubWater;
+    var q = hollow ? G.hollowP : G.P, d = V.dpr;
     var sh = buildOpen(q, t);
     var open = sh.hx > 0.002 && sh.hz > 0.001 && q < 0.999;
     var sun = G.sun;
+    var empty = G.level < Wd.BOT + 0.012 && !hollow;
+    /* 色水：入れた色が、ゆっくり広がって全体にまざる */
+    dispConc = U.approach(dispConc, G.wconc, 1.2, 1 / 60);
+    for (var ci = 0; ci < 3; ci++) dispCol[ci] = U.approach(dispCol[ci], G.wcol[ci], 2, 1 / 60);
     c.save();
     /* 水（開いているところ） */
-    if (open) {
+    if (open && (empty || hollow)) {
+      /* からっぽ：底の板が見える（凍ると白い霜） */
+      c.save();
+      c.beginPath(); if (hollow) pathOpen(c, false); else pathRect(c, B.x0, B.z0, B.x1, B.z1, WY); c.clip();
+      var f0 = cam.p(0, Wd.BOT, B.z1, [0, 0, 0]), n0 = cam.p(0, Wd.BOT, B.z0, [0, 0, 0]);
+      var gb = c.createLinearGradient(0, f0[1], 0, n0[1]);
+      gb.addColorStop(0, hollow ? '#6f8ea3' : '#59646e'); gb.addColorStop(1, hollow ? '#3d5566' : '#3e4852');
+      c.fillStyle = gb; c.fillRect(0, f0[1] - 300, V.W, n0[1] - f0[1] + 600);
+      c.globalAlpha = 0.2; c.fillStyle = S.pattern(c, 'brush'); c.fillRect(0, 0, V.W, V.H);
+      if (G.P > 0.01 && !hollow) {
+        c.globalAlpha = Math.min(1, G.P * 1.2) * 0.9; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+        c.globalAlpha = G.P * 0.3; c.fillStyle = '#eef5fa'; c.fillRect(0, 0, V.W, V.H);
+      }
+      c.restore();
+    } else if (open) {
       c.save();
       c.beginPath(); pathRect(c, B.x0, B.z0, B.x1, B.z1, WY); c.clip();
       var far = cam.p(0, WY, B.z1, [0, 0, 0]), near = cam.p(0, WY, B.z0, [0, 0, 0]);
       var gr = c.createLinearGradient(0, far[1], 0, near[1]);
       gr.addColorStop(0, '#4f6470'); gr.addColorStop(0.3, '#2f414c'); gr.addColorStop(1, '#16222a');
       c.fillStyle = gr; c.fillRect(0, far[1] - 4, V.W, near[1] - far[1] + 8);
+      /* 浅いと底が透けて見える */
+      var shallow = U.sat(1 - (G.level - Wd.BOT) / 0.25);
+      if (shallow > 0.01) { c.globalAlpha = shallow * 0.55; c.fillStyle = '#7f8c96'; c.fillRect(0, far[1] - 4, V.W, near[1] - far[1] + 8); c.globalAlpha = 1; }
+      /* 色水 */
+      if (dispConc > 0.01) {
+        c.fillStyle = U.css(U.mix3(dispCol, [0.05, 0.06, 0.08], 0.28 - 0.18 * shallow), 0.22 + 0.62 * dispConc);
+        c.fillRect(0, far[1] - 4, V.W, near[1] - far[1] + 8);
+      }
+      /* 入れたばかりの色が、ふわっと広がる */
+      for (var bi = 0; bi < G.blobs.length; bi++) {
+        var bl = G.blobs[bi], u = bl.t / 3, br = 0.05 + 0.42 * U.easeOut(u);
+        var bp = cam.p(bl.x, WY, bl.z, [0, 0, 0]), bs = cam.f / bp[2] * br;
+        var col = G.DYES[bl.k];
+        var rg0 = c.createRadialGradient(bp[0], bp[1], 0, bp[0], bp[1], bs);
+        rg0.addColorStop(0, U.css(col, 0.75 * (1 - u))); rg0.addColorStop(0.6, U.css(col, 0.35 * (1 - u))); rg0.addColorStop(1, U.css(col, 0));
+        c.save(); c.translate(bp[0], bp[1]); c.scale(1, 0.55); c.translate(-bp[0], -bp[1]);
+        c.fillStyle = rg0; c.fillRect(bp[0] - bs, bp[1] - bs, bs * 2, bs * 2);
+        c.restore();
+      }
       /* さざ波（2枚を別の向きに流す） */
       if (!M.ripPat) M.ripPat = c.createPattern(M.rippleTile, 'repeat');
       var calm = 1 - 0.6 * G.tube;
@@ -230,22 +291,28 @@
         c.fillStyle = M.ripPat; c.fillRect(-ox - 700, -oz - 500, 1400, 1000);
         c.restore();
       }
+      /* 雪がまじった水（しゃりしゃり） */
+      if (G.snowIn > 0.01) {
+        c.globalAlpha = Math.min(0.85, G.snowIn * 1.3); c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+        c.globalAlpha = G.snowIn * 0.35; c.fillStyle = '#e8f0f5'; c.fillRect(0, 0, V.W, V.H);
+        c.globalAlpha = 1;
+      }
       /* 泡立て管：まんなかで泡がわきあがる */
-      if (G.tube < 1) {
+      if (G.tube < 1 && G.level > Wd.BOT + 0.05) {
         var on = 1 - G.tube;
         c.save();
         V.setLocal(c, M.surfA);
         for (var k = 0; k < 4; k++) {
-          var u = ((t * 0.7 + k / 4) % 1), rr = 0.02 + u * 0.16;
-          c.strokeStyle = 'rgba(220,235,245,' + (0.3 * (1 - u) * on).toFixed(3) + ')';
+          var uu = ((t * 0.7 + k / 4) % 1), rr = 0.02 + uu * 0.16;
+          c.strokeStyle = 'rgba(220,235,245,' + (0.3 * (1 - uu) * on).toFixed(3) + ')';
           c.lineWidth = 0.004;
           c.beginPath(); c.arc(0, 0, rr, 0, U.TAU); c.stroke();
         }
         var rnd = U.rng(Math.floor(t * 12));
         for (k = 0; k < 18; k++) {
-          var a = rnd() * U.TAU, dd = Math.sqrt(rnd()) * 0.05, br = 0.002 + rnd() * 0.006;
+          var a = rnd() * U.TAU, dd = Math.sqrt(rnd()) * 0.05, br2 = 0.002 + rnd() * 0.006;
           c.fillStyle = 'rgba(235,245,250,' + ((0.35 + rnd() * 0.5) * on).toFixed(3) + ')';
-          c.beginPath(); c.arc(Math.cos(a) * dd, Math.sin(a) * dd, br, 0, U.TAU); c.fill();
+          c.beginPath(); c.arc(Math.cos(a) * dd, Math.sin(a) * dd, br2, 0, U.TAU); c.fill();
         }
         c.restore();
       }
@@ -257,7 +324,7 @@
       c.restore();
     }
     /* 氷（まわりから） */
-    if (q > 0.001) {
+    if (q > 0.001 && !(empty && !hollow)) {
       c.save();
       c.beginPath();
       pathRect(c, B.x0, B.z0, B.x1, B.z1, WY);
@@ -267,6 +334,15 @@
       c.globalAlpha = 0.97;
       c.drawImage(M.iceScr, M.iceAt[0], M.iceAt[1]);
       c.setTransform(d, 0, 0, d, 0, 0);
+      /* 凍った色：前線が通ったときの水の色が、輪になって残る */
+      drawRings(c, G, t, q);
+      /* 雪の帽子・シロップのしみ */
+      if (G.snowCap > 0.01) {
+        c.globalAlpha = Math.min(1, G.snowCap * 1.2) * 0.9; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+        c.globalAlpha = G.snowCap * 0.75; c.fillStyle = '#f4f8fb'; c.fillRect(0, 0, V.W, V.H);
+        c.globalAlpha = 1;
+      }
+      drawStains(c, G, WY, 0);
       /* 日の光で少し明るく */
       c.globalCompositeOperation = 'lighter';
       c.globalAlpha = 0.12 * sun;
@@ -282,13 +358,60 @@
       }
     }
     /* 針の結晶 */
-    if (q > 0.005 && q < 0.999) drawNeedles(c, q, t);
+    if (q > 0.005 && q < 0.999 && !empty && !hollow) drawNeedles(c, q, t);
     /* 内側のかべの影（日は右上から） */
     var sx = -Wd.sun[0] / -Wd.sun[1] * (SH.y1 - WY), sz = -Wd.sun[2] / -Wd.sun[1] * (SH.y1 - WY);
     c.fillStyle = 'rgba(15,25,35,' + (0.35 * sun).toFixed(3) + ')';
     V.path(c, [[B.x1, WY, B.z0], [B.x1 - sx, WY, B.z0 - sz], [B.x1 - sx, WY, B.z1 - sz], [B.x1, WY, B.z1]]); c.fill();
     c.restore();
   };
+
+  /* 凍った氷の色の輪（形 q までの範囲）。block.js からも使う */
+  function drawRings(c, G, t, qMax, solid) {
+    var bins = G.bins, NB = bins.length, i = 0;
+    c.save();
+    /* solid：できた氷の上の面。下の色に重ねず、輪ごとの色をそのまま見せる */
+    c.globalCompositeOperation = solid ? 'source-over' : 'multiply';
+    if (solid) c.globalAlpha = 0.62;
+    while (i < NB) {
+      var b = bins[i];
+      if (!b || i / NB >= qMax) { i++; continue; }
+      var j = i + 1;
+      while (j < NB && bins[j] && Math.abs(bins[j].c[0] - b.c[0]) + Math.abs(bins[j].c[1] - b.c[1]) + Math.abs(bins[j].c[2] - b.c[2]) < 0.08 && Math.abs(bins[j].a - b.a) < 0.15) j++;
+      var qa = i / NB, qb = Math.min(qMax, j / NB);
+      c.beginPath();
+      pathShapeQ(c, Math.max(0, qa - 0.002), t, false);
+      if (qb < 0.999) pathShapeQ(c, qb, t, true);
+      c.fillStyle = U.css(U.mix3([1, 1, 1], b.c, 0.35 + 0.6 * b.a));
+      c.fill('evenodd');
+      i = j;
+    }
+    c.restore();
+  }
+  M.drawRings = drawRings;
+  M.pathShapeQ = pathShapeQ;
+  M.setWY = function (y) { WY = y; };
+
+  /* シロップのしみ（凍った上の面）。off：横へずらす量 */
+  function drawStains(c, G, y, off) {
+    var st = G.stains;
+    if (!st.length) return;
+    c.save();
+    for (var i = 0; i < st.length; i++) {
+      var s = st[i], g0 = U.easeOut(U.sat(s.t / 0.6));
+      var m = V.localAffine([s.x + off, y + 0.001, s.z], [1, 0, 0], [0, 0, 1]);
+      V.setLocal(c, m);
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = U.css(U.mix3([1, 1, 1], s.c, 0.85));
+      c.beginPath(); c.ellipse(0, 0, s.r * g0, s.r * 0.75 * g0, 0.4, 0, U.TAU); c.fill();
+      c.globalCompositeOperation = 'source-over';
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.beginPath(); c.ellipse(-s.r * 0.3, s.r * 0.2, s.r * 0.25 * g0, s.r * 0.1 * g0, 0.4, 0, U.TAU); c.fill();
+    }
+    c.restore();
+    c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  }
+  M.drawStains = drawStains;
 
   function drawNeedles(c, q, t) {
     var sh, o = [0, 0], i, P0 = [0, 0, 0], P1 = [0, 0, 0];
@@ -479,6 +602,7 @@
     chain(c, [SH.x1 + 0.012, SH.y1 - 0.06 + L, 0], [0.8, SPY + L, 0]);
   };
   M.drawRig = function (c, G, t) {
+    WY = B.y1;
     var L = G.liftY, y = SPY + L;
     /* 泡立て管（引き上げられていく） */
     var tb = WY - 0.25 + G.tube * 1.0 + L, tTop = y;
