@@ -49,6 +49,7 @@
   FX.clear = function () { P.length = 0; };
 
   FX.update = function (dt) {
+    for (var fi = 0; fi < fly.length; fi++) fly[fi].t += dt;
     for (var i = P.length - 1; i >= 0; i--) {
       var p = P[i];
       if (p.delay > 0) { p.delay -= dt; continue; }
@@ -260,7 +261,7 @@
       else { ctx.beginPath(); ctx.arc(sl.x, sl.y, s * 0.55, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); }
     }
     for (i = fly.length - 1; i >= 0; i--) {
-      var o = fly[i]; o.t += dt;
+      var o = fly[i];
       var idx = IDS.indexOf(o.id); sl = slot(idx, s);
       if (o.again) {
         /* 前にも見つけたもの：自分のメダルが少しはねる */

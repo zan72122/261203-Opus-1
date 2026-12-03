@@ -120,7 +120,7 @@
   /* ========== 状態のリセット ========== */
   function calmStage() {
     var st = GM.st, tr = trumpDefault(st);
-    st.doorC = st.doorL = st.doorR = 0; st.dolls.length = 0;
+    st.doorC = st.doorL = st.doorR = 0; st.dolls.length = 0; st.trump.length = 2;
     tr[0].z = tr[1].z = -0.6; tr[0].raise = tr[1].raise = 0;
     st.tilt = st.slide = st.droop = st.shiver = 0;
   }
@@ -322,7 +322,7 @@
     if (SH.age > 2.5 && (m === 'back' || m === 'mirror' || m === 'rewind' || m === 'fast') && !SH.medals[m]) award(m === 'rewind' ? 'rewind' : m, 0, 14);
     /* 大成功・いまいち（音楽の終わりで決まる） */
     if ((m === 'normal') && !SH.grade && T >= SHOW.musicEnd - 0.2) {
-      SH.grade = SH.on >= 6 && SH.on >= SH.off ? 'great' : SH.off >= 8 && SH.off > SH.on * 1.5 ? 'meh' : 'good';
+      SH.grade = SH.on >= 6 && SH.on >= SH.off * 2 ? 'great' : SH.off >= 10 && SH.off > SH.on ? 'meh' : 'good';
       if (SH.grade === 'great') {
         FX.confetti(0, 15.2, 60, 1.2); FX.spark(-2.1, 17.4, 10, 2); FX.spark(2.1, 17.4, 10, 2); FX.spark(0, 17.5, 14, 2.4);
         if (KT.audio && !GM.silent) KT.audio.sfx('great');
@@ -584,10 +584,11 @@
       if (h.k === 'bell') ringBell(h.n, false);
       return;
     }
-    var nb = Math.round(ph), off = Math.abs(ph - nb) * BEAT / Math.max(0.3, SH.rate);
-    var mash = GM.t - SH.lastTap < 0.16;
+    /* 判定はゆるく：トン、トン…と落ち着いてたたけば「いい音」、ガチャガチャ連打は「ずれた音」 */
+    var nb = Math.round(ph);
+    var mash = GM.t - SH.lastTap < 0.24;
     SH.lastTap = GM.t;
-    var on = off < 0.11 && !mash;
+    var on = !mash;
     var n = h.k === 'bell' && h.n >= 0 ? h.n : -1;
     if (on) {
       SH.on++;
@@ -603,7 +604,7 @@
       if (n < 0) n = Math.floor(Math.random() * 6);
       GM.st.bellAge[n] = 0;
       if (KT.audio) KT.audio.chime(n, 0.8);
-      if (SH.off >= 8 && SH.off > SH.on * 1.5) SH.wobbly = true;
+      if (SH.off >= 10 && SH.off > SH.on) SH.wobbly = true;
     }
     void W;
   }
@@ -642,8 +643,8 @@
         }
       }
       if (P && P.mode === 'drag') {
-        P.spin *= Math.exp(-dt * 1.2);
-        if (P.spin > TAU * 1.6 && !P.dizzied) {
+        P.spin *= Math.exp(-dt * 0.7);
+        if (P.spin > TAU * 1.2 && !P.dizzied) {
           P.dizzied = true; GM.dizzy = 3.2;
           FX.dizzy(0, KT.tower.G.clock.h, 2.3, 3.2, 5);
           if (KT.audio) KT.audio.sfx('dizzy');

@@ -65,7 +65,7 @@
     st.beat = t * 2.4;
     switch (cur.k) {
       case 'peek': {
-        st.doorC = 0.32 * U.sstep(0.2, 0.8, t) * (1 - U.sstep(4.0, 4.6, t));
+        st.doorC = 0.62 * U.sstep(0.2, 0.8, t) * (1 - U.sstep(4.0, 4.6, t));
         if (once('o', 0.2)) sfx('creak');
         var come = U.sstep(0.8, 1.4, t) * (1 - U.sstep(3.5, 4.0, t));
         var look = Math.sin((t - 1.2) * 2.2) * 0.75 * U.sstep(1.2, 1.6, t);
@@ -73,7 +73,7 @@
         d = D(cur.type, 0.18, -0.65 + 0.5 * come, look * (sleepy ? 0.4 : 1), { clip: 'c', cap: sleepy, rot: sleepy ? 0.12 * Math.sin(t * 1.8) : 0, layer: 'c' });
         if (cur.type === 'trumpet') { d.side = 1; d.raise = 0; }
         st.trump.push(d);
-        if (once('b', 1.3)) { sfx(sleepy ? 'yawn' : 'boop', 'peek'); award('peek', 0, 14); }
+        if (once('b', 1.3)) { sfx(sleepy ? 'yawn' : 'boop', 'peek'); award('peek', -1.6, 15.2); }
         if (sleepy && come > 0.5 && Math.floor(t / 0.7) !== Math.floor((t - dt) / 0.7)) FX.bubble(0.35, 14.3);
         break;
       }
@@ -182,12 +182,14 @@
   };
 
   /* ---------- 星空のからくり ---------- */
+  /* 星座の形（とんがり屋根の真上はよける） */
+  var SKY = [[-7.2, 19.4], [-5.1, 21.5], [-2.7, 22.9], [1.45, 23.4], [3.7, 22.3], [5.6, 20.7], [7.4, 21.9]];
   function skyPos(i, n, t) {
-    var a = PI * (0.1 + 0.8 * i / (n - 1));
-    var L = KT.L, wide = Math.min(8.2, (L.W / 2 / L.k) * 0.78);
-    var x = Math.cos(a) * wide, h = 20.0 + Math.sin(a) * 4.6 * (L.portrait ? 1.15 : 0.95);
+    var L = KT.L, wide = Math.min(1, (L.W / 2 / L.k) * 0.8 / 7.4);
+    var p = SKY[i % SKY.length], top = L.portrait ? 0.6 : -0.9;
     var dr = Math.sin(t * 0.8 + i * 1.3) * 0.12;
-    return { x: x + dr, h: h + Math.cos(t * 0.9 + i) * 0.15 };
+    var x = p[0] * wide; if (i === 3) x = Math.max(1.25, x);
+    return { x: x + dr, h: p[1] + top * (L.portrait ? 1 - Math.abs(p[0]) / 8 : 1) + Math.cos(t * 0.9 + i) * 0.15 };
   }
   function starry(dt, st, tr) {
     var c = cur, t = c.t, G = KT.tower.G, n = c.fig.length, i;
