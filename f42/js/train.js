@@ -124,7 +124,8 @@
     /* 谷で止まってしまった → 谷のタイヤが送り出す（止めている間は待つ） */
     var vz = valleyAt(this.carS(2), false);
     if (vz && !this.held && !this.brake) {
-      if (Math.abs(v) < 4.5) this.stallT += dt; else this.stallT = Math.max(0, this.stallT - dt * 0.5);
+      /* ほとんど止まっている時だけ数える（うしろへ押して逆走している時は、じゃましない） */
+      if (Math.abs(v) < 1.5) this.stallT += dt * (G && G.idleT < 1 ? 0.4 : 1); else this.stallT = Math.max(0, this.stallT - dt * 0.5);
       if (this.stallT > 2.2 && !this.launch) {
         this.launch = 0.5 * vz[3] * vz[3] + GRAV * 1.2; this.launchA = vz[4]; this.revMode = false; this.imp = 0; this.goHold = this.revHold = false;
         if (G && !G.sim) G.trainEvent(this, 'launch', { big: vz[3] > 20 });
