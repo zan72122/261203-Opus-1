@@ -18,7 +18,7 @@
     x: new Float32Array(NP), y: new Float32Array(NP), z: new Float32Array(NP),
     vx: new Float32Array(NP), vy: new Float32Array(NP), vz: new Float32Array(NP),
     age: new Float32Array(NP), on: new Uint8Array(NP), shed: new Float32Array(NP), seq: new Float32Array(NP),
-    pw: new Float32Array(NP), fog: new Uint8Array(NP)
+    pw: new Float32Array(NP), fog: new Uint8Array(NP), ball: new Uint8Array(NP)
   };
   var head = 0, emitAcc = 0, seqN = 0;
   /* ---- しずく ---- */
@@ -105,7 +105,7 @@
     return { yaw: yaw, pitch: pitch * D };
   };
 
-  function emit(nz, n, dtFrac, fog, pw, sp0) {
+  function emit(nz, n, dtFrac, fog, pw, sp0, ball) {
     var i = head; head = (head + 1) % NP;
     /* ノズルの向きのゆれは、なめらかに変わる（水柱がぎざぎざにならないように） */
     var tt = W.clock || 0;
@@ -116,11 +116,13 @@
     var sh = U.sat((pw - 1.3) * 3) * 0.02;
     jx += sh * Math.sin(tt * 31); jy += sh * Math.sin(tt * 27 + 1);
     if (fog) { jx += rnd.gauss() * 0.15; jy += rnd.gauss() * 0.15; jz += rnd.gauss() * 0.15; sp *= 0.72 * rnd.range(0.82, 1.12); seqN += 4; }
+    /* おだんご：まとめて出る水。少しずつばらけて、まるいかたまりになる */
+    if (ball) { jx += rnd.gauss() * 0.014; jy += rnd.gauss() * 0.014; jz += rnd.gauss() * 0.014; sp *= 1 + rnd.gauss() * 0.012; seqN += 4; }
     P.vx[i] = (nz.dx + jx) * sp; P.vy[i] = (nz.dy + jy) * sp; P.vz[i] = (nz.dz + jz) * sp;
     P.x[i] = nz.x + P.vx[i] * dtFrac; P.y[i] = nz.y + P.vy[i] * dtFrac - 0.5 * GRAV * dtFrac * dtFrac; P.z[i] = nz.z + P.vz[i] * dtFrac;
     P.vy[i] -= GRAV * dtFrac;
     P.age[i] = dtFrac; P.on[i] = 1; P.shed[i] = 0; P.seq[i] = seqN++;
-    P.pw[i] = pw; P.fog[i] = fog ? 1 : 0;
+    P.pw[i] = pw; P.fog[i] = fog ? 1 : 0; P.ball[i] = ball ? 1 : 0;
   }
   function addDrop(x, y, z, vx, vy, vz, sz, k, splash, life) {
     var i = dHead; dHead = (dHead + 1) % ND;
@@ -204,8 +206,17 @@
     var gate = true;
     if (W.pulse > 0) {
       W.pulse -= dt;
-      gate = Math.sin(W.clock * U.TAU * 2.4) > 0.15;
-      if (gate) rate *= 1.7;
+      var ph = Math.sin(W.clock * U.TAU * 2.2);
+      gate = false;
+      if (ph > 0.2) {
+        if (!W.ballOut && nz && rate > 0) {
+          /* ためた水を、まとめて「ドッ」と出す */
+          W.ballOut = true; W.balls = (W.balls || 0) + 1;
+          var nb = W.fog ? 10 : 14;
+          for (var bi = 0; bi < nb; bi++) emit(nz, 0, rnd() * Math.min(dt, 0.03), W.fog, W.power, 0, !W.fog);
+          seqN += 6;
+        }
+      } else W.ballOut = false;
     }
     if (!gate) gap = true;
     if (nz && rate > 0 && gate) {
@@ -339,13 +350,32 @@
         i = s[j];
         var ag = P.age[i], fp = P.fog[i];
         if (ag < (fp ? 0.03 : 0.3)) continue;
-        var al = fp ? 0.2 * U.sstep(0.03, 0.3, ag) * (1 - U.sstep(1.6, 3.6, ag)) : 0.13 * U.sstep(0.3, 0.9, ag) * (1 - U.sstep(2.4, 4.6, ag));
+        var al = fp ? 0.2 * U.sstep(0.03, 0.3, ag) * (1 - U.sstep(1.6, 3.6, ag)) : 0.13 * U.sstep(0.3, 0.9, ag) * (1 - U.sstep(2.4, 4.6, ag)) * (0.4 + 0.6 * U.sstep(0.3, 3, P.y[i]));
         if (al < 0.01) continue;
         cam.P(P.x[i], P.y[i], P.z[i], o);
         var r = (fp ? 0.3 + 2.4 * U.sstep(0.03, 1.6, ag) : 0.35 + 1.9 * U.sstep(0.3, 3.2, ag)) * o.s;
         ctx.globalAlpha = al;
         ctx.drawImage(pf, o.x - r, o.y - r, r * 2, r * 2);
       }
+    }
+    /* 1b. 水のおだんご（まるい水のかたまり） */
+    var anyBall = false;
+    for (j = 0; j < s.length; j++) if (P.ball[s[j]]) { anyBall = true; break; }
+    if (anyBall) {
+      for (var bp = 0; bp < 2; bp++) {
+        ctx.fillStyle = bp ? cCore : cSh;
+        for (j = 0; j < s.length; j++) {
+          i = s[j];
+          if (!P.ball[i]) continue;
+          var bag = P.age[i], bal = (bp ? 0.75 : 0.45) * (1 - U.sstep(2.2, 3.6, bag));
+          if (bal < 0.01) continue;
+          cam.P(P.x[i], P.y[i], P.z[i], o);
+          var br = (bp ? 0.2 : 0.32) * (1 + 0.6 * U.sstep(0, 2.5, bag)) * o.s;
+          ctx.globalAlpha = bal;
+          ctx.beginPath(); ctx.arc(o.x, o.y, Math.max(1.5, br), 0, U.TAU); ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
     }
     ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
     /* 2. 本体 → 3. 芯（明るい、若い部分だけ） */
@@ -361,7 +391,7 @@
       for (j = 0; j < s.length; j++) {
         i = s[j];
         var a = P.age[i], b = Math.min(18, Math.floor(a / 0.2));
-        if (P.fog[i]) { if (bin >= 0) ctx.stroke(); prev = -1; bin = -1; prevSeq = -9; continue; }
+        if (P.fog[i] || P.ball[i]) { if (bin >= 0) ctx.stroke(); prev = -1; bin = -1; prevSeq = -9; continue; }
         cam.P(P.x[i], P.y[i], P.z[i], o);
         var cont = prev >= 0 && P.seq[i] - prevSeq < 2.5;
         if (!cont || b !== bin) {
@@ -388,7 +418,7 @@
         var started = false, pS = -9;
         for (j = 0; j < s.length; j++) {
           i = s[j];
-          var ag2 = P.fog[i] ? 9 : P.age[i];
+          var ag2 = P.fog[i] || P.ball[i] ? 9 : P.age[i];
           if (ag2 < 0.35 || ag2 > 2.4 || P.seq[i] - pS > 2.5) { started = false; pS = P.seq[i]; if (ag2 < 0.35 || ag2 > 2.4) continue; }
           var wdt = (0.2 + 1.0 * U.sstep(0.1, 2.4, ag2)) * 0.55;
           var off = Math.sin(P.seq[i] * 0.21 + f * 1.7 + t * 2.3) * wdt * (f % 2 ? 1 : -0.8);

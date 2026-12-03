@@ -168,8 +168,9 @@
           /* 連打：水がおだんごになって「ドッ、ドッ」と出る */
           if (W.pulse <= 0) { var nz = T.nozzle(); G.rec('balls', 1, nz.x + 3, nz.y - 2, nz.z); }
           W.pulse = 4.5;
-          return;
         }
+        /* すばやい 2 回目以降は、強さは変えない（連打で強すぎにならないように） */
+        return;
       } else G.rapidW = 0;
       if (G.lvl >= 3.85) { popHose(); return; }
       G.lvl = Math.min(4, Math.floor(G.lvl + 0.01) + 1);
@@ -567,7 +568,7 @@
       T.aimPitch = U.approach(T.aimPitch, 12 * D, 1.2, dt);
       T.aimYaw = U.approach(T.aimYaw, 0, 1.2, dt);
     }
-    if (W.pulse > 0) { G.thumpT = (G.thumpT || 0) - dt; if (G.thumpT <= 0) { G.thumpT = 1 / 2.4; A.thump(); } }
+    if ((W.balls || 0) !== G.ballsHeard) { G.ballsHeard = W.balls || 0; A.thump(); }
     W.update(dt, W.pressure > 0 || W.open > 0 ? nz : null);
     /* 弱すぎて的に届かない */
     if (sp && G.aim && G.aimTgt >= 0 && G.aimHold > 0 && W.power < 0.8 && W.land.n > 0) {

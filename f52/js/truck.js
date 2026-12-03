@@ -424,13 +424,17 @@
     if (T.smoke < 0.02) return;
     cam.screen(ctx);
     var lift = T.lift();
-    for (var i = 0; i < 7; i++) {
-      var u = (T.t * 0.35 + i / 7) % 1;
-      cam.P(X(8.3) + Math.sin(i * 2.3 + T.t) * 0.3 + u * 0.6, 3.1 + lift + u * 2.2, ZT + 0.3, o);
-      var r = (0.25 + u * 0.55) * o.s * (0.6 + 0.4 * T.smoke);
+    /* もくもく：明るい背景でも見えるように、ふちを少し灰色に */
+    for (var i = 0; i < 9; i++) {
+      var u = (T.t * 0.32 + i / 9) % 1;
+      cam.P(X(8.3) + Math.sin(i * 2.3 + T.t) * 0.35 + u * 0.9, 3.1 + lift + u * 3.0, ZT + 0.3, o);
+      var r = (0.35 + u * 0.95) * o.s * (0.6 + 0.4 * T.smoke);
+      var a = Math.min(1, 0.95 * T.smoke * (1 - u) * U.sstep(0, 0.12, u));
       var gr = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, r);
-      var a = 0.55 * T.smoke * (1 - u);
-      gr.addColorStop(0, 'rgba(250,250,252,' + a.toFixed(3) + ')'); gr.addColorStop(1, 'rgba(250,250,252,0)');
+      gr.addColorStop(0, 'rgba(255,255,255,' + a.toFixed(3) + ')');
+      gr.addColorStop(0.55, 'rgba(244,246,250,' + (a * 0.85).toFixed(3) + ')');
+      gr.addColorStop(0.8, 'rgba(160,168,182,' + (a * 0.35).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(160,168,182,0)');
       ctx.fillStyle = gr; ctx.fillRect(o.x - r, o.y - r, r * 2, r * 2);
     }
   }
