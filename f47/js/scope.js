@@ -11,7 +11,7 @@
   var crop = null, cctx = null, cropOk = false, wp = {};
 
   P.reset = function () {
-    P.a = 0; P.per = 0; P.lamp = 0; P.lampOn = false; P.userLamp = false; P.look = null; P.wash = 0; P.zoom = 2.6;
+    P.a = 0; P.per = 0; P.lamp = 0; P.lampOn = false; P.userLamp = false; P.userOff = false; P.look = null; P.wash = 0; P.zoom = 2.6;
     bubs.length = 0; fish.length = 0; glows.length = 0; jellies.length = 0; snow.length = 0;
     for (var k = 0; k < 26; k++) snow.push({ x: rnd() * 2 - 1, y: rnd() * 2 - 1, r: 0.008 + rnd() * 0.012, d: 0.4 + rnd() * 0.6 });
   };
@@ -32,7 +32,7 @@
   P.tap = function (G) {
     var A = SB.audio;
     if (P.per > 0.5) { P.zoom = P.zoom < 3.5 ? 4.2 : 2.6; P.sweepT = 0; A.lamp(); return 'zoom'; }
-    P.lampOn = !P.lampOn; P.userLamp = P.lampOn; A.lamp();
+    P.lampOn = !P.lampOn; P.userLamp = P.lampOn; P.userOff = !P.lampOn; A.lamp();
     if (P.lampOn) {
       if (P.deep > 0.5) { for (var k = 0; k < 10; k++) glows.push(newGlow(true)); if (!jellies.length) jellies.push(newJelly()); }
       else if (!fish.length) spawnFish(true);
@@ -63,8 +63,9 @@
     if (per && wp.Y < seaY + 0.7) P.wash = Math.min(1, P.wash + dt * 3); else P.wash = Math.max(0, P.wash - dt * 2.5);
     var depth = -SUB.Y;
     P.deep = U.approach(P.deep, G.deep ? 1 : 0, 1.5, dt);
-    if (G.deep && P.deep > 0.6 && !P.lampOn && G.deepT > 1.2) { P.lampOn = true; SB.audio.lamp(); }
+    if (G.deep && P.deep > 0.6 && !P.lampOn && !P.userOff && G.deepT > 3.5) { P.lampOn = true; SB.audio.lamp(); }
     if (!G.deep && P.lampOn && P.deep < 0.3 && depth < 40 && !P.userLamp) P.lampOn = false;
+    if (!G.deep) P.userOff = false;
     P.lamp = U.approach(P.lamp, P.lampOn ? 1 : 0, 3, dt);
     if (P.a < 0.01) return;
     var vy = G.vy || 0, k, q;
