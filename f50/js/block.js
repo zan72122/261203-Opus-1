@@ -330,8 +330,8 @@
     }
     var lines = [];
     for (var b = 0; b < 4 + ((r() * 3) | 0); b++) {
-      var a = r() * U.TAU, pts = [w.slice()], p = w.slice(), len = 0.04 + r() * 0.05;
-      for (var st = 0; st < 5; st++) {
+      var a = r() * U.TAU, pts = [w.slice()], p = w.slice(), len = 0.07 + r() * 0.06;
+      for (var st = 0; st < 6; st++) {
         a += (r() - 0.5) * 0.8;
         if (face === 'top') { p = [p[0] + Math.cos(a) * len, B.y1, U.clamp(p[2] + Math.sin(a) * len, B.z0, B.z1)]; p[0] = U.clamp(p[0], B.x0, B.x1); }
         else { p = [U.clamp(p[0] + Math.cos(a) * len, B.x0, B.x1), U.clamp(p[1] + Math.sin(a) * len, B.y0, B.y1), B.z0]; }
@@ -347,7 +347,7 @@
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
     var a = [0, 0, 0];
     for (var pass = 0; pass < 2; pass++) {
-      c.strokeStyle = pass ? 'rgba(255,255,255,0.9)' : 'rgba(200,230,250,0.25)'; c.lineWidth = pass ? 1.1 : 4;
+      c.strokeStyle = pass ? 'rgba(255,255,255,0.95)' : 'rgba(205,232,250,0.35)'; c.lineWidth = pass ? 1.6 : 6;
       c.beginPath();
       for (var i = 0; i < G.cracks.length; i++) {
         var L = crackFor(G.cracks[i]);

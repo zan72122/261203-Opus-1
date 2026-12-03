@@ -185,8 +185,8 @@
   /* ---------- わくを持ち上げる（ボタン・自動） ---------- */
   function decideMode() {
     var P = G.P;
-    if (G.hollowP > 0) return 'tub';
     if (G.level < BOT + 0.035 && G.pourOnIce < 0.01) return 'empty';
+    if (G.hollowP > 0) return 'tub';
     if (P >= 0.999) return G.iceTop < 0.2 ? 'thin' : 'block';
     if (P < 0.06) return 'dump';
     if (P < 0.3) return 'slush';
@@ -572,6 +572,7 @@
       else if (k === 'bottle' && o.t > 0.35) { o.acc += dt; while (o.acc > 0.17) { o.acc -= 0.17; dropDye(o.h.i); } }
       else if (k === 'cooler' && o.t > 0.3 && G.running && G.phase !== 'idle') { coolHold = 1; }
       if (o.t > 0.3) G.lastTouch = G.t;
+      if ((k === 'faucet' || k === 'drain' || k === 'bottle') && G.phase === 'idle') G.autoAt = Math.max(G.autoAt, G.pt + 4);
     }
     if (G.flowMin > 0) { G.flowMin -= dt; pour = 1; }
     if (G.drainMin > 0) { G.drainMin -= dt; drain = 1; }
@@ -586,7 +587,7 @@
     G.drainFlow = U.approach(G.drainFlow, drain, 10, dt);
     if (G.flow > 0.02) addWater(0.06 * G.flow * dt * (ph === 'fill' ? 2.4 : 1));
     if (G.drainFlow > 0.02) {
-      if (G.P >= 0.25 && ph === 'freeze' && G.hollowP <= 0 && G.P < 0.999) {
+      if (G.P >= 0.25 && ph === 'freeze' && G.hollowP <= 0 && G.P < 0.999 && G.level > BOT + 0.05) {
         /* 凍りかけで水を抜く：まんなかが空っぽの「おけ」になる */
         G.hollowP = G.P; G.tubWater = false; G.hollowT = 0; G.iceTop = G.level;
         addPuddle('front', (G.level - BOT) * AREA * 22 * (1 - G.P) * 0.8);
@@ -634,11 +635,11 @@
     } else G.snowFloor = Math.max(0, G.snowFloor - dt * 0.006);
 
     /* 水たまり：冷たいと凍ってスケートリンクになる。ほうっておくと少しずつ排水みぞへ */
-    var coldAir = G.running && (ph === 'freeze' || ph === 'frozen') ? G.cold : G.cold * 0.5;
+    var coldAir = !G.running ? 0.3 : (ph === 'idle' || ph === 'fill' ? 0.4 : ph === 'freeze' || ph === 'frozen' ? G.cold : 0.55) + G.boost * 0.3;
     ['main', 'front'].forEach(function (w) {
       var p = G.pud[w];
       if (p.area <= 0.005) { p.area = 0; p.frozen = 0; return; }
-      if (coldAir > 0.85 || G.snowOn) p.frozen = Math.min(1, p.frozen + dt * 0.035 * (coldAir - 0.6 + (G.snowOn ? 0.5 : 0)));
+      if (coldAir > 0.85 || G.snowOn) p.frozen = Math.min(1, p.frozen + dt * 0.1 * (coldAir - 0.6 + (G.snowOn ? 0.5 : 0)));
       else p.frozen = Math.max(0, p.frozen - dt * 0.004);
       if (p.frozen >= 0.98 && !p.rink && p.area > 0.8) { p.rink = true; stamp('rink', 2); emit('rink'); }
       if (p.frozen < 0.5) p.rink = false;

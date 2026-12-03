@@ -212,6 +212,11 @@
   /* 確認用：小道具の当たり判定の中心をさわる（k：種類、i：番号、hold：秒） */
   SEI.test = {
     find: function (k, i) {
+      if (k === 'puddle') {
+        var w = i || (G.pud.main.area > 0.01 ? 'main' : 'front'), sh = Pp.pudGeo(w, G.pud[w].area);
+        var dz = w === 'main' ? -sh.R * 0.7 : 0;
+        return SEI.cam.p(sh.cx, 0.003, sh.cz + dz);
+      }
       var hs = Pp.hits, best = null;
       for (var j = 0; j < hs.length; j++) { var h = hs[j]; if (h.k === k && (i === undefined || h.i === i)) { if (!best || h.pr > best.pr) best = h; } }
       if (!best) return null;

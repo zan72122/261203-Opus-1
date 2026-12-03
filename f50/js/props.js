@@ -19,9 +19,9 @@
   P.layout = function () {
     var W = V.W, H = V.H, portrait = H > W * 1.05;
     var b = cam.onPlaneY(W * (portrait ? 0.13 : 0.11), H * (portrait ? 0.86 : 0.84), 0) || [-1.45, 0, 0.2];
-    L.basket = [Math.min(b[0], -1.2), 0, U.clamp(b[2], -0.9, 1.4)];
-    var bb = cam.onPlaneY(W * (portrait ? 0.1 : 0.085), H * (portrait ? 0.6 : 0.56), 0) || [-1.6, 0, 1.2];
-    L.ballHome = [Math.min(bb[0], -1.3), 0.36, U.clamp(bb[2], 0.75, 2.0)];
+    L.basket = [Math.min(b[0], -1.02), 0, U.clamp(b[2], -0.9, 1.4)];
+    var bb = cam.onPlaneY(W * (portrait ? 0.2 : 0.11), H * (portrait ? 0.43 : 0.5), 0) || [-1.6, 0, 1.2];
+    L.ballHome = portrait ? [bb[0], 0.36, U.clamp(bb[2], 1.6, 2.6)] : [Math.min(bb[0], -1.3), 0.36, U.clamp(bb[2], 0.75, 2.0)];
     var c = cam.onPlaneY(W * (portrait ? 0.84 : 0.86), H * (portrait ? 0.86 : 0.81), 0) || [1.0, 0, -1.08];
     if (c[2] > -0.75 && c[0] < 1.25) c[0] = 1.25;
     L.cart = [c[0], 0, c[2]];
@@ -505,8 +505,8 @@
   /* ---------- おもちゃかご ---------- */
   P.homeOf = function (it) {
     var b = L.basket || [-1.45, 0, 0.2];
-    if (it.kind === 'duck') return [b[0] - 0.08, 0.27, b[2] + 0.02];
-    if (it.kind === 'flower') return [b[0] + 0.09, 0.2, b[2] + 0.05];
+    if (it.kind === 'duck') return [b[0] - 0.07, 0.19, b[2] + 0.03];
+    if (it.kind === 'flower') return [b[0] + 0.08, 0.13, b[2] + 0.06];
     return (L.ballHome || [-1.6, 0.36, 1.2]).slice();
   };
   function ring(cx, cy, cz, r, n) {
@@ -515,7 +515,7 @@
     return out;
   }
   P.drawBasket = function (c, G, t, part) {
-    var b = L.basket, R = 0.27, H = 0.28, i;
+    var b = L.basket, R = 0.22, H = 0.2, i;
     var rim = ring(b[0], H, b[2], R, 28), bot = ring(b[0], 0.02, b[2], R * 0.8, 28);
     if (part === 'back') {
       var sh = ring(b[0] + 0.05, 0.002, b[2] + 0.04, R * 1.15, 20);
@@ -532,8 +532,17 @@
       c.strokeStyle = 'rgba(240,200,140,0.35)';
       for (var h = 0.05; h < H; h += 0.045) { var rg = ring(b[0], h, b[2], R * (0.8 + 0.2 * h / H), 28); c.beginPath(); pathPts(c, rg); c.stroke(); }
       c.restore();
-      /* 中（暗い） */
-      c.fillStyle = '#5a3a1c'; c.beginPath(); pathPts(c, rim); c.fill();
+      /* 中：奥の内がわの編み目と、底 */
+      var tb = pt(b[0], H, b[2] + R), tf = pt(b[0], H, b[2] - R);
+      var ig = c.createLinearGradient(0, tb[1], 0, tf[1]);
+      ig.addColorStop(0, '#8d5f31'); ig.addColorStop(0.6, '#b07a42'); ig.addColorStop(1, '#c89356');
+      c.fillStyle = ig; c.beginPath(); pathPts(c, rim); c.fill();
+      c.save(); c.beginPath(); pathPts(c, rim); c.clip();
+      var inb = ring(b[0], 0.03, b[2], R * 0.78, 28);
+      c.fillStyle = 'rgba(120,78,38,0.55)'; c.beginPath(); pathPts(c, inb); c.fill();
+      c.strokeStyle = 'rgba(95,60,28,0.35)'; c.lineWidth = 1;
+      for (i = 0; i < 28; i += 2) { c.beginPath(); c.moveTo(rim[i][0], rim[i][1]); c.lineTo(inb[i][0], inb[i][1]); c.stroke(); }
+      c.restore();
       var bc = pt(b[0], H, b[2]);
       hitC('basketArea', 0, 1, bc[0], bc[1], 0.4 * pxm(bc));
     } else {
@@ -670,8 +679,11 @@
         var far = pt(sh.cx, 0, sh.cz + sh.R), near = pt(sh.cx, 0, sh.cz - sh.R);
         var gr = c.createLinearGradient(0, far[1], 0, near[1]);
         var wa = Math.min(1, pd.area / 0.5);
-        gr.addColorStop(0, U.css(U.mix3([0.55, 0.66, 0.74], [0.86, 0.93, 0.97], f), (0.42 + 0.3 * f) * wa));
-        gr.addColorStop(1, U.css(U.mix3([0.16, 0.24, 0.3], [0.74, 0.85, 0.92], f), (0.38 + 0.3 * f) * wa));
+        /* ぬれたさかい目の外がわ（少し暗いしみ） */
+        c.strokeStyle = U.rgba(40, 58, 72, (0.22 - 0.12 * f) * wa); c.lineWidth = 7; c.stroke();
+        gr.addColorStop(0, U.css(U.mix3([0.6, 0.76, 0.9], [0.88, 0.94, 0.98], f), (0.6 + 0.2 * f) * wa));
+        gr.addColorStop(0.55, U.css(U.mix3([0.33, 0.5, 0.66], [0.8, 0.89, 0.95], f), (0.55 + 0.2 * f) * wa));
+        gr.addColorStop(1, U.css(U.mix3([0.18, 0.3, 0.42], [0.74, 0.85, 0.92], f), (0.52 + 0.22 * f) * wa));
         c.fillStyle = gr; c.fill();
         c.save(); c.clip();
         if (f > 0.05) { c.globalAlpha = f * 0.6; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H); }
@@ -683,7 +695,7 @@
         c.fillStyle = rg; c.fillRect(gl[0] - 140, gl[1] - 140, 280, 280);
         /* さざ波（ゆっくり動く明るいすじ） */
         if (f < 0.5) {
-          c.strokeStyle = U.rgba(220, 238, 250, 0.12 * (1 - f * 2) * wa); c.lineWidth = 1.2;
+          c.strokeStyle = U.rgba(220, 238, 250, 0.3 * (1 - f * 2) * wa); c.lineWidth = 1.5;
           for (var k = 0; k < 3; k++) {
             var u = (t * 0.25 + k / 3) % 1, rr2 = sh.R * (0.3 + 0.7 * u);
             c.globalAlpha = 1 - u; c.beginPath();
@@ -695,7 +707,7 @@
         c.restore();
         /* ふち（ぬれたさかい目） */
         c.globalCompositeOperation = 'source-over';
-        c.strokeStyle = U.rgba(225, 240, 250, (0.25 + 0.35 * f) * wa); c.lineWidth = 1.3;
+        c.strokeStyle = U.rgba(225, 240, 250, (0.5 + 0.3 * f) * wa); c.lineWidth = 1.6;
         c.beginPath(); pudPath(c, sh, t); c.stroke();
         /* 割ったひび */
         var cr = rinkCracks[w];
