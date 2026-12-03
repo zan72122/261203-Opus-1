@@ -193,7 +193,46 @@
       ctx.drawImage(c.img, cam.sx - w / 2, cam.sy - h * 0.62, w, h);
     }
     ctx.globalAlpha = 1;
+
+    /* 月（夜） */
+    var mk = U.sstep(0.3, 0.75, P.night);
+    if (mk > 0.01) {
+      var maz = 0.55, mel = 0.36, mce = Math.cos(mel);
+      if (cam.pdir(Math.sin(maz) * mce, Math.sin(mel), Math.cos(maz) * mce) && cam.sx > -60 && cam.sx < W + 60) {
+        var mr = cam.f * 0.011;
+        MR.glowAt(ctx, cam.sx, cam.sy, mr * 7, '#fff4d8', 0.35 * mk);
+        ctx.fillStyle = 'rgba(255,248,226,' + (0.95 * mk).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(cam.sx, cam.sy, mr, 0, U.TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(220,214,196,' + (0.5 * mk).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(cam.sx - mr * 0.3, cam.sy - mr * 0.2, mr * 0.22, 0, U.TAU); ctx.arc(cam.sx + mr * 0.35, cam.sy + mr * 0.3, mr * 0.16, 0, U.TAU); ctx.fill();
+      }
+    }
+    /* 虹（車両を虹の順に塗ると、海の上の空にかかる） */
+    if (SKY.rainbow > 0.01) drawRainbow(ctx, SKY.rainbow);
   };
+  SKY.rainbow = 0;
+  var RBC = ['#ff4a4a', '#ff9a2a', '#ffe23a', '#4fd05a', '#3a9aff', '#4a5ae0', '#a05ae0'];
+  function drawRainbow(ctx, amt) {
+    var az = 0.3, el = -0.1, ce = Math.cos(el);
+    var C = [Math.sin(az) * ce, Math.sin(el), Math.cos(az) * ce], Rv = [Math.cos(az), 0, -Math.sin(az)];
+    var Uv = [C[1] * Rv[2] - C[2] * Rv[1], C[2] * Rv[0] - C[0] * Rv[2], C[0] * Rv[1] - C[1] * Rv[0]];
+    var bw = 0.016, R0 = 0.47;
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = bw * cam.f * 1.08;
+    for (var b = 0; b < RBC.length; b++) {
+      var r = R0 - b * bw, cr = Math.cos(r), sr = Math.sin(r), started = false;
+      ctx.strokeStyle = RBC[b]; ctx.globalAlpha = 0.3 * amt * (b === 0 || b === 6 ? 0.7 : 1);
+      ctx.beginPath();
+      for (var i = 0; i <= 48; i++) {
+        var th = i / 48 * Math.PI, ct = Math.cos(th), st = Math.sin(th);
+        var dx = C[0] * cr + (Rv[0] * ct + Uv[0] * st) * sr, dy = C[1] * cr + (Rv[1] * ct + Uv[1] * st) * sr, dz = C[2] * cr + (Rv[2] * ct + Uv[2] * st) * sr;
+        if (!cam.pdir(dx, dy, dz)) { started = false; continue; }
+        if (!started) { ctx.moveTo(cam.sx, cam.sy); started = true; } else ctx.lineTo(cam.sx, cam.sy);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
 
   /* 遠い岸（地平線の上の、かすんだ山なみと遠くの街） */
   SKY.drawFar = function (ctx, t) {
