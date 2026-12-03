@@ -129,16 +129,16 @@
   }
   /* 今さわるとよい所（しばらく何もしていないとき・できないことをしたとき） */
   function hintTarget() {
-    var d = desk(), nd = G.nudge ? G.nudge.what : null;
+    var d = desk(), nd = G.nudge ? G.nudge.what : null, idle = G.help(8);
     if (G.sample || G.fadeDir || G.phase === 'end') return null;
-    if (TR.jam && (nd === 'jam' || G.idle > 8)) { var b = D.sbox(TR.jam.x - 0.4, TR.jam.x + 0.4, W.y, W.y + TR.jamHeight() + 0.1, -0.5, 0.5, 0); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, r: Math.max(30, (b.x1 - b.x0) * 0.6) }; }
-    if (G.estop && (nd === 'estop' || G.idle > 6)) return { x: d.bx, y: d.by, r: d.br * 1.4 };
-    if (nd === 'reel' || (G.rollOut && G.idle > 4)) { var r = LY.roll; return { x: cam.sx(r.x, -0.5), y: cam.sy(r.y, -0.5), r: Math.max(30, P.rollR * cam.k(-0.5) * 1.2) }; }
-    if (G.phase === 'ready' && !G.started && G.idle > 2.5) {
+    if (TR.jam && (nd === 'jam' || idle > 8)) { var b = D.sbox(TR.jam.x - 0.4, TR.jam.x + 0.4, W.y, W.y + TR.jamHeight() + 0.1, -0.5, 0.5, 0); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, r: Math.max(30, (b.x1 - b.x0) * 0.6) }; }
+    if (G.estop && (nd === 'estop' || idle > 6)) return { x: d.bx, y: d.by, r: d.br * 1.4 };
+    if (nd === 'reel' || (G.rollOut && idle > 4)) { var r = LY.roll; return { x: cam.sx(r.x, -0.5), y: cam.sy(r.y, -0.5), r: Math.max(30, P.rollR * cam.k(-0.5) * 1.2) }; }
+    if (G.phase === 'ready' && !G.started && idle > 2.5) {
       if (!IK.anyInk()) { for (var i = 0; i < 4; i++) { var c = IK.cans[i]; if (c.st === 'home') return { x: cam.sx(c.x, c.z), y: cam.sy(c.y + 0.22, c.z), r: Math.max(26, 0.3 * cam.k(c.z)) }; } }
-      else if (IK.allInk() && !IK.busy() && G.idle > 3) return { x: d.lx, y: d.ky, r: d.kr * 1.3 };
+      else if (IK.allInk() && !IK.busy() && idle > 3) return { x: d.lx, y: d.ky, r: d.kr * 1.3 };
     }
-    if (G.phase === 'ready' && G.started && G.idle > 5 && !G.rollOut && G.lever === 0) return { x: d.lx, y: d.ky, r: d.kr * 1.3 };
+    if (G.phase === 'ready' && G.started && idle > 5 && !G.rollOut && G.lever === 0) return { x: d.lx, y: d.ky, r: d.kr * 1.3 };
     return null;
   }
 

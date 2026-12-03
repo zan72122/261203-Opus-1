@@ -43,7 +43,7 @@
   G.reset = function (first) {
     G.phase = 'ready'; G.pt = 0; G.rt = 0; G.started = false;
     G.lever = 0; G.leverPos = 0; G.leverHist = []; G.estop = false;
-    G.regErr = 0; G.overT = 0; G.idle = 0; G.autoT = 0; G.autoStep = 0; G.jerk = 0;
+    G.regErr = 0; G.overT = 0; G.idle = 0; G.stuck = 0; G.autoT = 0; G.autoStep = 0; G.jerk = 0;
     G.flip = 0; W.flip = false; G.rollStart = 0; G.rollLeft = 1; G.rollOut = false;
     G.stats = { kinds: {}, g: [0, 0, 0], n: 0, jams: 0, splash: 0, ribbon: 0 };
     G.ending = null; G.endT = 0;
@@ -144,6 +144,8 @@
   G.update = function (dt) {
     if (!(dt > 0)) return;
     G.t += dt; G.pt += dt; G.idle += dt; G.manual += dt;
+    /* さわってはいるけれど先へ進めない時間（止まったまま・非常停止・紙づまり）。手伝いとヒントに使う */
+    if ((G.phase === 'run' && !TR.jam && !G.estop) || G.phase === 'warn' || G.phase === 'end' || G.fadeDir) G.stuck = 0; else if (!G.sample) G.stuck += dt;
     var i;
     for (i = G.rings.length - 1; i >= 0; i--) { G.rings[i].t += dt; if (G.rings[i].t > 0.9) G.rings.splice(i, 1); }
     if (G.nudge) { G.nudge.t -= dt; if (G.nudge.t <= 0) G.nudge = null; }
@@ -257,24 +259,25 @@
   G.next = function () { if (G.fadeDir === 0) G.fadeDir = 1; };
 
   /* ---------- 何もしないときの手伝い ---------- */
+  G.help = function (extra) { return Math.max(G.idle, G.stuck - (extra || 0)); };
   function autopilot(dt) {
     G.autoT -= dt;
     if (G.fadeDir) return;
-    var i;
+    var i, idle = G.help(22);
     if (G.phase === 'ready' && !G.started) {
-      if (G.idle > 8 && !IK.allInk() && G.autoT <= 0) {
+      if (idle > 8 && !IK.allInk() && G.autoT <= 0) {
         /* まだ使っていない缶を、順番に。それでも空のユニットがあれば、そのユニットの色の缶を */
         for (i = 0; i < 4; i++) { var c = IK.cans[i]; if (c.st === 'home' && !c.used) { IK.tapCan(i); G.autoT = 0.8; break; } }
         if (i === 4 && !IK.busy()) for (var u = 0; u < 4; u++) if (IK.units[u].amt < 0.02 && IK.cans[u].st === 'home') { IK.tapCan(u, u); G.autoT = 0.8; break; }
-      } else if (G.idle > 8 && IK.allInk() && !IK.busy() && G.autoT <= -1.5) { G.setLever(G.lever + 1); G.autoT = 0.9; }
+      } else if (idle > 8 && IK.allInk() && !IK.busy() && G.autoT <= -1.5) { G.setLever(G.lever + 1); G.autoT = 0.9; }
     } else if (G.phase === 'ready' && G.started) {
-      if (G.idle > 14 && !TR.jam && !G.estop && !G.rollOut && G.stats.n === 0 && G.autoT <= 0) { G.setLever(G.lever + 1); G.autoT = 0.9; }
+      if (idle > 14 && !TR.jam && !G.estop && !G.rollOut && G.stats.n === 0 && G.autoT <= 0) { G.setLever(G.lever + 1); G.autoT = 0.9; }
     } else if (G.phase === 'run') {
       if (G.idle > 9 && G.lever < 3 && G.lever > 0 && G.autoT <= 0 && G.rt < 30) { G.setLever(G.lever + 1); G.autoT = 0.9; }
       if (G.idle > 70 && G.lever > 0 && G.autoT <= 0) { G.setLever(G.lever - 1); G.autoT = 1.2; }
     }
-    if (TR.jam && G.idle > 25 && G.autoT <= 0) { TR.tapJam(); G.autoT = 2.5; }
-    if (G.estop && G.idle > 25) G.toggleStop();
+    if (TR.jam && idle > 25 && G.autoT <= 0) { TR.tapJam(); G.autoT = 2.5; }
+    if (G.estop && idle > 25) G.toggleStop();
   }
 
   /* ---------- カメラ ---------- */
