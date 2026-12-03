@@ -147,7 +147,12 @@
       if (q.p !== 1) continue;
       var u = q.age / q.life;
       if (q.kind === 'dust') softDot(ctx, q.x, q.y, q.r * (1 + u * 1.4), dustC, 0.42 * (1 - u) * Math.min(1, q.age * 8));
-      else if (q.kind === 'steam') softDot(ctx, q.x, q.y, q.r + q.grow * u, steamC, 0.38 * (1 - u) * Math.min(1, q.age * 5) * (1 - 0.35 * night));
+      else if (q.kind === 'steam') {
+        /* 明るい夕空でも見えるよう、うすい影をしいてから白いけむり */
+        var sr = q.r + q.grow * u, sa = (1 - u) * Math.min(1, q.age * 5) * (1 - 0.35 * night);
+        softDot(ctx, q.x + sr * 0.12, q.y + sr * 0.18, sr * 1.05, '120,124,140', 0.22 * sa);
+        softDot(ctx, q.x, q.y, sr, steamC, 0.68 * sa);
+      }
     }
     /* ネジ：銀色の六角ナット。ときどきキラッと光って、ここだよと知らせる */
     for (i = 0; i < FX.bolts.length; i++) {

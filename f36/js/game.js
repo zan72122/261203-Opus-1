@@ -34,7 +34,7 @@
     G.aim = null; G.settled = 0; G.autoLook = false; G.autoAimed = false;
     G.wob = 0; G.bolts = 0; G.bonkN = 0; G.pushing = false; G.bonkArmed = false;
     G.spin = 0; G.spinHold = 0; G.spinDir = 1; G.dizzy = 0;
-    G.seen = {}; G.seenN = 0; G.lampOff = false; G.lampForce = false; G.openT = 0;
+    G.seen = {}; G.seenN = 0; G.lampOff = false; G.lampForce = false; G.lampOffT = 0; G.openT = 0;
     G.shower = 0; G.showerDone = false; G.hintT = 0; G.hintI = 0;
     G.view = null; G.zoomAt = { x: L.satX, y: L.satY }; G.lastLook = null;
     G.rate = { rot: 0, beta: 0, alt: 0 };
@@ -80,8 +80,8 @@
       if (LD.pathDist(w.x, w.y) < 1.25) return T('path', { lx: w.x, ly: w.y, lp: 1 });
       return T('meadow', { lx: w.x, ly: w.y, lp: 1, left: w.x < L.X0 });
     }
-    var w2 = cam.inv(sx, sy, 0.12);
-    if (w2.y > L.horizon - V.H * 0.045) return T('town', { lx: w2.x, ly: w2.y, lp: 0.12 });
+    var w2 = cam.inv(sx, sy, 0.15);
+    if (w2.y > L.horizon - V.H * 0.045) return T('town', { lx: w2.x, ly: w2.y, lp: 0.15 });
     /* 空：明るい星の近く／それ以外 */
     if (G.S > 0.35) {
       var stars = SKY.brightStars(), best = null, bd = 44;
@@ -197,6 +197,9 @@
       G.heat = Math.max(0, G.heat - dt * 0.13);
       G.steamT -= dt;
       if (G.steamT <= 0) { top = D.slitTop(); FX.steam(top.x, top.y, 1, 0.6 + G.heat * 0.6); G.steamT = 0.2 + (1 - U.sat(G.heat)) * 0.5; }
+      /* ときどき「うーん」と動こうとして、ガタッ */
+      G.jigT = (G.jigT || 0) - dt;
+      if (G.jigT <= 0) { D.state.shake = Math.max(D.state.shake, 0.18); G.jigT = 1.4 + Math.random() * 0.8; }
       if ((G.jamTaps >= 3 && G.heat < 0.9) || G.heat <= 0.12) unjam();
     } else {
       G.heat = Math.max(0, G.heat - dt * 0.22);
@@ -261,7 +264,7 @@
     if (!G.aim) { G.aimAt(defaultTarget()); return; }
     var tg = G.aim, key = G.sceneOf(tg), st = D.state, half = 0;
     if (st.beta < 12 * D2R) key = 'closed';
-    else if (G.dizzy > 0.35 || Math.abs(G.spin) > 2) key = 'swirl';
+    else if (G.dizzy > 0.3 || Math.abs(G.spin) > 1.5) key = 'swirl';
     else if (G.pushing || G.blocked) half = 0.5 + 0.2 * Math.random();
     var sp = tg.pos();
     G.zoomAt = { x: U.clamp(sp.x, 0, V.W), y: U.clamp(sp.y, 0, V.H) };
@@ -373,6 +376,7 @@
         }
         if (G.nightT > G.NIGHT_LEN && !down) startEnding('dawn');
         else if (G.nightOn && G.idle > 75) startEnding('idle');
+        else if (G.lampOff && G.nightOn && G.S > 0.85 && G.seenN >= 3 && G.idle > 12 && G.t - G.lampOffT > 12) startEnding('sleep');
       }
     } else if (G.mode === 'zoom') {
       G.eyeK = Math.min(1, G.eyeK + dt / 2.6);
@@ -433,9 +437,9 @@
       G.lampOff = true; G.lampForce = false;
       log('lamp:off');
       if (AU()) AU().click();
-      /* 夜に、いくつか見たあとでランプを消すと「おやすみ」 */
-      if (G.nightOn && G.S > 0.85 && G.seenN >= 3 && G.mode === 'out') startEnding('sleep');
-      else G.found('lampoff', 1);
+      /* 星がふえる。夜に、いくつか見たあとで消したまま静かに待つと「おやすみ」（下の update） */
+      G.lampOffT = G.t;
+      G.found('lampoff', 1);
     } else {
       G.lampOff = false; G.lampForce = true;
       log('lamp:on');
@@ -446,7 +450,7 @@
     var st = D.state;
     if (G.jam) {
       /* ゆっくりトントンすると直る。あわてて連打すると、また湯気 */
-      if (gap > 0.28) { G.jamTaps++; if (AU()) AU().knock(1); st.shake = 0.25; log('jamTap:' + G.jamTaps); }
+      if (gap > 0.28) { G.jamTaps++; G.heat = Math.max(0, G.heat - 0.32); if (AU()) AU().knock(1); st.shake = 0.25; log('jamTap:' + G.jamTaps); }
       else { G.heat = Math.min(1.6, G.heat + 0.12); var top = D.slitTop(); FX.steam(top.x, top.y, 2, 0.8); if (AU()) AU().knock(0.5); }
       return;
     }
@@ -457,6 +461,8 @@
       if (AU()) AU().touch(1);
       return;
     }
+    /* まわしたあと（目が回っている）にのぞくと、星がうずまき */
+    if (G.dizzy > 0.3 || Math.abs(G.spin) > 1.5) { if (!G.aim) G.aim = defaultTarget(); G.look(); return; }
     if (G.aim && G.settled > 0.2) G.look();
     else if (!G.aim) G.aimAt(defaultTarget());
     else G.autoLook = true;
@@ -542,7 +548,7 @@
     down = null;
     if (G.mode === 'eye') { EY().release(G.view, d0, dur); return; }
     if (d0.what === 'dome' && !d0.traced && !d0.long && G.mode === 'out' && !G.ending) domeTap();
-    if (d0.long) { G.spinHold = 0; if (Math.abs(G.spin) > 3) G.found('spin', 1); }
+    if (d0.long) G.spinHold = 0;
     if (d0.what === 'aim' && d0.dragged && G.aim) log('aim:' + G.aim.id);
     G.spinLogged = false;
   };

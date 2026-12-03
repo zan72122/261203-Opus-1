@@ -178,10 +178,10 @@
     }
     x.restore();
     var out = U.canvas(S, S), o = out.getContext('2d');
-    o.globalAlpha = ph < 0.45 ? 0.12 : 0.04; o.drawImage(c0, 0, 0); o.globalAlpha = 1;
     o.save(); o.translate(S / 2, S / 2); SKY.litPath(o, r, ph); o.clip(); o.translate(-S / 2, -S / 2); o.drawImage(c0, 0, 0); o.restore();
-    moonCache[key] = out;
-    return out;
+    /* 地球照（かげの側のうすい明かり）は、空が暗いときだけ見える */
+    moonCache[key] = { lit: out, full: c0 };
+    return moonCache[key];
   }
   SC.moon = {
     init: function (v) { v.cv = moonTex(SKY.phase); v.rab = null; },
@@ -191,9 +191,12 @@
     draw: function (c, v, t, G) {
       var p = SKY.pal(G.S), dark = U.sstep(0.3, 0.8, G.S);
       fill(c, U.css(U.mix3(U.mix3(p.up, p.zen, 0.5), [0.02, 0.025, 0.05], dark)));
-      var ph = SKY.phase, mx = ph < 0.5 ? -0.25 : 0, R = 0.86;
-      glow(c, mx, 0.04, R * 1.5, '255,245,220', 0.12 + 0.12 * ph * dark);
-      c.drawImage(v.cv, mx - R, 0.04 - R, R * 2, R * 2);
+      var ph = SKY.phase, mx = ph < 0.5 ? -0.2 : 0, R = 0.66;
+      glow(c, mx, 0.04, R * 1.6, '255,245,220', 0.1 + 0.14 * ph * dark);
+      c.globalAlpha = (ph < 0.45 ? 0.13 : 0.04) * dark;
+      if (c.globalAlpha > 0.005) c.drawImage(v.cv.full, mx - R, 0.04 - R, R * 2, R * 2);
+      c.globalAlpha = 1;
+      c.drawImage(v.cv.lit, mx - R, 0.04 - R, R * 2, R * 2);
       if (v.rab) drawRabbit(c, v, mx, 0.04, R, ph);
     },
     tap: function (v, x, y) {
@@ -375,11 +378,11 @@
         }
         var carry = a.c;
         if (carry === 'sugar') { if (v.drop) carry = 'none'; else if (!sugarPos) sugarPos = { x: x, y: y, ang: ang }; carry = 'none'; }
-        drawAnt(c, x, y, ang, 0.055, t * 15 + a.ph, carry);
+        drawAnt(c, x, y, ang, 0.1, t * 15 + a.ph, carry);
       }
       var sp = v.drop ? v.drop : sugarPos;
       if (sp) {
-        c.save(); c.translate(sp.x + (v.drop ? 0 : 0.05), sp.y - (v.drop ? 0 : 0.02)); c.rotate(sp.ang || 0.2);
+        c.save(); c.translate(sp.x + (v.drop ? 0 : 0.085), sp.y + (v.drop ? 0 : Math.sin(sp.ang || 0) * 0.085)); c.rotate(sp.ang || 0.2);
         c.fillStyle = '#fbfaf5'; c.fillRect(-0.05, -0.05, 0.1, 0.1);
         c.fillStyle = 'rgba(210,205,195,0.9)'; c.fillRect(-0.05, 0.02, 0.1, 0.03);
         c.fillStyle = 'rgba(255,255,255,0.9)'; c.fillRect(-0.04, -0.045, 0.03, 0.02);
@@ -864,8 +867,15 @@
     },
     update: function (v, dt) { v.knock = Math.max(0, v.knock - dt * 3); },
     draw: function (c, v, t) {
-      var u = (t * 0.03) % 2.6 - 1.3, x = u, y = 0.25 + Math.sin(u * 3) * 0.08, ang = Math.atan2(Math.cos(u * 3) * 0.24, 1);
-      c.save(); c.translate(x, y); c.rotate(ang); c.scale(0.07, 0.07);
+      /* のぞいたら、まん中あたりをテントウムシが歩いている。トントンすると、はねをひらいてぴょん */
+      var u = ((v.t * 0.06 + 0.75) % 2.6) - 1.3, x = u, y = 0.2 + Math.sin(u * 3) * 0.08 - v.knock * 0.06, ang = Math.atan2(Math.cos(u * 3) * 0.24, 1);
+      c.save(); c.translate(x, y); c.rotate(ang); c.scale(0.1, 0.1);
+      if (v.knock > 0.05) {
+        var wo = v.knock * 0.7;
+        c.fillStyle = 'rgba(230,240,255,0.45)';
+        c.save(); c.rotate(-0.4 - wo * 0.5); ell(c, -0.5, -0.6, 0.9, 0.35, 0.3, 'rgba(230,240,255,0.45)'); c.restore();
+        c.save(); c.rotate(0.4 + wo * 0.5); ell(c, -0.5, 0.6, 0.9, 0.35, -0.3, 'rgba(230,240,255,0.45)'); c.restore();
+      }
       c.strokeStyle = '#111'; c.lineWidth = 0.12;
       for (var k = -1; k <= 1; k++) { var sw = Math.sin(t * 10 + k * 2) * 0.2; c.beginPath(); c.moveTo(k * 0.4, -0.5); c.lineTo(k * 0.5 + sw, -1.0); c.moveTo(k * 0.4, 0.5); c.lineTo(k * 0.5 - sw, 1.0); c.stroke(); }
       dot(c, 1.0, 0, 0.45, '#111');

@@ -260,7 +260,7 @@
     for (var i = 0; i < susuki.length; i++) {
       var s = susuki[i], tx = s.x + Math.sin(s.lean) * s.h, ty = bottom - Math.cos(s.lean) * s.h;
       var d = Math.min(Math.abs(x - s.x), Math.abs(x - tx));
-      if (d < V.W * 0.06 && y > ty - 40) { s.kick = (s.kick || 0) + (k || 1) * (x < tx ? 0.5 : -0.5); n++; }
+      if (d < V.W * 0.035 && y > ty - 24) { s.kick = (s.kick || 0) + (k || 1) * (x < tx ? 0.5 : -0.5); n++; }
     }
     return n;
   };
