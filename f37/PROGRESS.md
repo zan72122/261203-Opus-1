@@ -1,5 +1,13 @@
 # f37 輪転印刷機 — PROGRESS
 
+## 改善（IMPROVE.md 対応）— 作業中
+- branch: claude/vibrant-darwin-hca3lj
+- WIP1：操作で分岐するゲームへ作り替え中（インキ缶の順番・ユニットの回数・レバーの速さ・紙づまり・インキ飛び・熱すぎ・帯・さかさま・掲示板の保存）。
+  通しで動き、ヘッドレスでエラーなし。シナリオ確認は次の WIP で記録する。
+
+---
+（以下は改善前の記録）
+
 - branch: claude/dreamy-ramanujan-f9e3ye
 - status: Phase 3（通しで遊べる・確認済み。細部の調整を続けられる状態）
 
