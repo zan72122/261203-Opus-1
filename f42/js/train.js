@@ -40,7 +40,7 @@
     this.revMode = false;   /* うしろ向きに走らせている */
     this.revT = 0;
     this.rolling = false;   /* 坂で止まって、うしろへ戻っている */
-    this.stallS = 0;
+    this.stallS = 0; this.stallT = 0; this.launch = 0; this.launchA = 0;
     /* 見た目の状態 */
     this.hair = 0; this.dizzy = 0; this.float = 0; this.lean = 0; this.look = 0; this.bounce = 0; this.sleepy = 0;
     this.risk = 0; this.riskKind = '';
@@ -73,6 +73,28 @@
   function stopSpeed(dist, cruise, a) { return Math.min(cruise, Math.sqrt(2 * a * Math.max(0, dist))); }
   function toward(v, vt, up, down, dt) { return v < vt ? Math.min(vt, v + up * dt) : Math.max(vt, v - down * dt); }
 
+  /* 谷のタイヤ：低いところで止まってしまっても、しばらくすると前へ送り出す
+     [ここで止まったら, ここまで, 押しつづける所まで, 谷底での速さに直した勢い, 加速]
+     勢い（速さと高さ）がふつうに走ったときと同じくらいになったら押すのをやめる */
+  var VALLEYS = [];
+  function valleys() {
+    if (VALLEYS.length) return VALLEYS;
+    var M = TR.mark;
+    VALLEYS = [
+      [M.dropBottom - 15, M.loop + 15, M.loop + 32, 27, 14],     /* ループの前：びゅーんと発射 */
+      [M.loopEnd - 26, M.turnL + 8, M.turnL + 18, 15, 5],         /* ループのあと */
+      [M.valley1 - 8, M.valley1 + 9, M.valley1 + 19, 13.5, 5],    /* こぶの前 */
+      [M.hopEnd - 6, M.brakeIn + 1, M.brakeIn + 1, 5, 3]          /* ブレーキの手前 */
+    ];
+    return VALLEYS;
+  }
+  function valleyAt(s, push) {
+    var V = valleys();
+    for (var i = 0; i < V.length; i++) if (TR.inRange(s, V[i][0], push ? V[i][2] : V[i][1])) return V[i];
+    return null;
+  }
+  JC.valleyAt = valleyAt;
+
   /* 走る（線路の上の力：重力・抵抗・タイヤ・チェーン・ブレーキ・さわって押す力） */
   Train.prototype.runPhys = function (dt, aG) {
     var G = JC.game, M = TR.mark, v = this.v, s = this.s, i;
@@ -98,6 +120,20 @@
     if (bZone && !this.revMode) {
       if (motorOK) { if (v < TN.boost) { v = toward(Math.max(v, Math.min(vIn, TN.boost)), TN.boost, 1.4, 3, dt); drive = true; } }
       else v = toward(v, 0, 1.2, 1.2, dt);
+    }
+    /* 谷で止まってしまった → 谷のタイヤが送り出す（止めている間は待つ） */
+    var vz = valleyAt(this.carS(2), false);
+    if (vz && !this.held && !this.brake) {
+      if (Math.abs(v) < 4.5) this.stallT += dt; else this.stallT = Math.max(0, this.stallT - dt * 0.5);
+      if (this.stallT > 2.2 && !this.launch) {
+        this.launch = 0.5 * vz[3] * vz[3] + GRAV * 1.2; this.launchA = vz[4]; this.revMode = false; this.imp = 0; this.goHold = this.revHold = false;
+        if (G && !G.sim) G.trainEvent(this, 'launch', { big: vz[3] > 20 });
+      }
+    } else if (!vz) this.stallT = 0;
+    if (this.launch) {
+      var hNow = TR.at(this.carS(2), FR).p[1], e = 0.5 * v * v + GRAV * hNow;
+      if (this.brake || this.held || !valleyAt(this.carS(2), true) || (v > 0 && e >= this.launch)) { this.launch = 0; this.stallT = 0; }
+      else { v = Math.max(v, Math.min(vIn, 40)) + this.launchA * dt; drive = true; this.imp = 0; }
     }
     /* チェーン（重力より強い） */
     if (onChain) {
@@ -241,7 +277,7 @@
   Train.prototype.dispatch = function () {
     if (this.state !== 'load') return false;
     this.state = 'run'; this.q = 0; this.rideT = 0; this.wait = 0; this.v = 0.01;
-    this.brake = 0; this.held = false; this.revMode = false; this.imp = 0; this.rolling = false;
+    this.brake = 0; this.held = false; this.revMode = false; this.imp = 0; this.rolling = false; this.launch = 0; this.stallT = 0;
     this.ride = newRide(); this.hair = 0; this.dizzy = 0; this.sleepy = 0;
     return true;
   };

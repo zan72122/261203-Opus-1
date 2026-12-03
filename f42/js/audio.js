@@ -347,6 +347,13 @@
     if (!ok('found', 1)) return;
     seq([659, 784, 1047, 784, 1319], 0.1, 0.4, 0.06);
   };
+  /* 谷のタイヤが送り出す（ひゅいーん、と上がる） */
+  A.launch = function (a) {
+    if (!ok('launch', 0.8)) return;
+    var k = a || 0.5;
+    tone(220, 660 + 440 * k, 0, 0.9 + 0.6 * k, 0.05, 'triangle');
+    soft(0, 0.8 + 0.6 * k, 0.03 * k + 0.01, 'bandpass', 900, 0.8);
+  };
   /* スタンプ（きらりん） */
   A.stamp = function () {
     if (!ok('stamp', 0.2)) return;

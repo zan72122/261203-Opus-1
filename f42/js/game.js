@@ -11,7 +11,7 @@
 
   G.init = function () {
     var M = TR.mark;
-    G.motor = { heat: 0, broken: false, fix: 0, slipT: 0, shake: 0, p: [-41.5, 41.9, 34.2], knockT: 0 };
+    G.motor = { heat: 0, broken: false, fix: 0, slipT: 0, shake: 0, p: [-41.5, 41.9, 34.2], knockT: 0, guard: 0 };
     G.chain = { boost: 0, paused: false, revT: 0 };
     computeVNorm();
     G.trains = [new JC.Train(0, M.stationStop, 'load'), new JC.Train(1, M.brakeStop, 'hold')];
@@ -245,7 +245,7 @@
     if (tr.chainOn && G.chain.revT > 0) { G.chain.revT = 0; snd('push', 0.5); return; }
     if (tr.chainOn) {
       if (G.motor.broken) { fx('puff', G.motor.p, 0.5); snd('puff', 0.4); return; }
-      G.chain.boost = Math.min(3.6, G.chain.boost + 0.9); G.motor.heat += 0.27; tr.ride.pushes++;
+      G.chain.boost = Math.min(3.6, G.chain.boost + 0.9); heatUp(0.27); tr.ride.pushes++;
       snd('crank');
       if (G.motor.heat >= 1) breakMotor();
       return;
@@ -280,6 +280,8 @@
   }
 
   /* モーターが熱くなりすぎた → 止まって少し煙 → コンコンたたいて直す */
+  /* 直したすぐあとは、しばらく熱くなりすぎない（同じ失敗がつづかないように） */
+  function heatUp(x) { var m = G.motor; m.heat = Math.min(m.guard > 0 ? 0.85 : 9, m.heat + x); }
   function breakMotor() {
     var m = G.motor; m.broken = true; m.fix = 0; m.slipT = 0; m.shake = 1; G.chain.boost = 0;
     fx('puff', m.p, 1.6); snd('puff', 1);
@@ -287,7 +289,7 @@
     G.events.push({ t: G.t, e: 'motorBroken' });
   }
   function fixMotor(byHand) {
-    var m = G.motor; m.broken = false; m.heat = 0; m.fix = 0; m.shake = 0.6;
+    var m = G.motor; m.broken = false; m.heat = 0; m.fix = 0; m.shake = 0.6; m.guard = 25;
     fx('sparkle', m.p, 1.4); snd('fixed');
     if (byHand) award('repair');
     for (var i = 0; i < 2; i++) if (G.trains[i].chainOn) emote(G.trains[i], 'yay', 2.5);
@@ -303,6 +305,7 @@
     else if (name === 'recover') { emote(tr, 'yay', 2.6); snd('yay'); award('recover'); }
     else if (name === 'revLoop') { tr.dizzy = 1; emote(tr, 'dizzy', 3.5); snd('yay'); award('revloop'); }
     else if (name === 'revHill' || name === 'revDrop') { emote(tr, 'yay', 2); award('revhill'); }
+    else if (name === 'launch') { emote(tr, d && d.big ? 'star' : 'yay', 2.4); fx('whoosh', tr, 1); fx('sparkle', trainMid(tr, [0, 0.5, 0]), 0.8); snd('launch', d && d.big ? 1 : 0.5); }
   };
   /* 荷物が落ちた（items.js から） */
   G.itemFell = function (tr, it) {
@@ -341,7 +344,7 @@
       ct.goHold = G.btn.go.held && !ct.chainOn && !ct.held;
       ct.revHold = G.btn.rev.held && !ct.chainOn;
       if (G.btn.go.held && ct.chainOn && !G.motor.broken) {
-        G.motor.heat += 0.6 * dt; G.chain.boost = Math.min(3.6, G.chain.boost + 1.2 * dt);
+        heatUp(0.6 * dt); G.chain.boost = Math.min(3.6, G.chain.boost + 1.2 * dt);
         if (G.motor.heat >= 1) breakMotor();
       }
       if (G.btn.rev.held && ct.chainOn) G.chain.revT = Math.max(G.chain.revT, 0.5);
@@ -355,8 +358,10 @@
     if (!onChain) { G.chain.boost = Math.max(0, G.chain.boost - dt); G.chain.paused = false; }
     var m = G.motor;
     m.shake = Math.max(0, m.shake - dt); m.knockT = Math.max(0, m.knockT - dt);
+    m.guard = Math.max(0, (m.guard || 0) - dt);
     if (!m.broken) m.heat = Math.max(0, m.heat - 0.07 * dt);
-    else { m.slipT += dt; if (G.idleT > 22) fixMotor(false); }
+    /* たたかなくても、しばらくすると冷えて自然に直る */
+    else { m.slipT += dt; if (G.idleT > 12 || m.slipT > 18) fixMotor(false); }
     /* 発車 */
     for (i = 0; i < 2; i++) {
       tr = G.trains[i]; var ot = G.trains[1 - i];
