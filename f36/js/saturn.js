@@ -177,8 +177,11 @@
   SAT.fieldR = function () { return Math.min(V.W, V.H) * 0.44; };
 
   /* k：視界の現れぐあい（0..1）、grow：土星の大きさ（0..1）、blur：ぼけ、t：時間 */
-  SAT.draw = function (ctx, k, grow, blur, t, cx, cy) {
+  /* opt.shake：筒のゆれ（0..1）、opt.wash：空の明るさ（夕方は白っぽく見える）、opt.bg：背景を描かない */
+  SAT.draw = function (ctx, k, grow, blur, t, cx, cy, opt) {
     var Rf = SAT.fieldR(), dpr = V.dpr;
+    opt = opt || {};
+    var shake = opt.shake || 0, wash = opt.wash || 0;
     if (!fstars) {
       var r = U.rng(5); fstars = [];
       for (var i = 0; i < 9; i++) fstars.push([r() * 2 - 1, r() * 2 - 1, 0.2 + 0.5 * r()]);
@@ -191,6 +194,14 @@
     var gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, Rf);
     gr.addColorStop(0, '#0b0e17'); gr.addColorStop(0.8, '#080a12'); gr.addColorStop(1, '#040509');
     ctx.fillStyle = gr; ctx.fillRect(cx - Rf, cy - Rf, Rf * 2, Rf * 2);
+    if (wash > 0.01) {
+      /* まだ空が明るい：青い空の中に、うすい土星 */
+      ctx.globalAlpha = k * wash;
+      var wg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Rf);
+      wg.addColorStop(0, '#5a74aa'); wg.addColorStop(1, '#3c5288');
+      ctx.fillStyle = wg; ctx.fillRect(cx - Rf, cy - Rf, Rf * 2, Rf * 2);
+      ctx.globalAlpha = k;
+    }
     /* うすい星 */
     for (i = 0; i < fstars.length; i++) {
       var s = fstars[i];
@@ -201,6 +212,7 @@
     if (cv && SAT.done) {
       /* 大気のゆらぎ：少しふるえて、ときどき少しぼける */
       var jx = seeN(t * 7, 1) * 0.6 + Math.sin(t * 0.21) * Rf * 0.012, jy = seeN(t * 7, 5) * 0.6 + Math.sin(t * 0.17 + 1) * Rf * 0.01;
+      jx += shake * Rf * 0.035 * Math.sin(t * 19.7); jy += shake * Rf * 0.028 * Math.sin(t * 23.3 + 2);
       var bad = Math.max(0, seeN(t * 0.6, 9)) * 0.9;
       var Rs = Rf * 0.345 * grow, sc = Rs / rs, rot = -11 * U.D2R;
       /* まわりのうすい光 */
@@ -212,6 +224,7 @@
       var w = W * sc, h = H * sc;
       /* ピント：くっきりした絵と、ぼけた絵2枚を重ねる */
       var bl = U.clamp(blur / 0.3, 0, 1) * 2;
+      k *= 1 - 0.6 * wash;
       ctx.globalAlpha = k;
       if (bl < 1) {
         ctx.drawImage(cv, -w / 2, -h / 2, w, h);
