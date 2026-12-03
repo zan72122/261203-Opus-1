@@ -134,7 +134,7 @@
     x.setTransform(LR, 0, 0, LR, 0, 0);
     var light = HL.sky.env.light, W = V.W, H = V.H;
     for (var i = 0; i < this.n; i++) {
-      if ((pz[i] <= splitZ) !== front) continue;
+      if ((Math.sqrt(px[i] * px[i] + pz[i] * pz[i]) <= splitZ) !== front) continue;
       cam.proj(px[i], py[i], pz[i], P);
       if (P.z < 1) continue;
       var r = Math.min(sz[i] * P.s, V.H * 0.3);
