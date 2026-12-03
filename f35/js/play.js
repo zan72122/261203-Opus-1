@@ -67,7 +67,7 @@
   P.reset = function (c) {
     P.c = c;
     Object.assign(c, {
-      st: 'idle', stT: 0, box: null, load: -1, goal: null, queue: null, tv: 0, tvp: 0, vSet: 0, vCur: 0, hold: 0,
+      st: 'idle', stT: 0, box: null, load: -1, goal: null, cmdQ: null, tv: 0, tvp: 0, vSet: 0, vCur: 0, hold: 0,
       heat: 0, stuck: false, stuckT: 0, pokes: [], pokeT: 9, warn: 0, gull: null, stillT: 0, auto: false, hero: true, shake: 0
     });
     c.zt = LANE; c.hy = QY + 26;
@@ -423,7 +423,7 @@
   function command(c, h) {
     if (!h) return;
     const z = U.clamp(h.z, ZMIN, ZMAX);
-    if (c.st === 'lock' || c.st === 'unlock' || c.st === 'down') { c.queue = { z }; return; }
+    if (c.st === 'lock' || c.st === 'unlock' || c.st === 'down') { c.cmdQ = { z }; return; }
     if (c.box) {
       const tg = placeTarget(z, false);
       if (!tg) { call('nope'); return; }
@@ -521,7 +521,7 @@
   }
   P.speedK = function () {
     if (P.rush) return 1.9;
-    if (!P.active) return G().t > 38 ? 2.5 : 2.1;
+    if (!P.active) return G().t > 34 ? 3.0 : 2.6;
     return 1.25;
   };
   function autoWait(kind) {
@@ -562,7 +562,9 @@
     c.pokeT += dt;
     c.warn = Math.max(0, c.warn - dt);
     c.shake = Math.max(0, c.shake - dt);
-    if (Math.abs(c.sw) > 0.14 && c.box) P.stamp('swing');
+    /* つついて大きくゆらした（ぶらんこ） */
+    if (c.pokeT > 3) c.swung = false;
+    if (Math.abs(c.sw) > 0.14 && c.box && c.pokeT < 3 && !c.swung) { c.swung = true; P.stamp('swing'); }
     /* 押している指（長押しで下ろす） */
     let hold = 0;
     for (const id in P.ptrs) {
@@ -597,7 +599,7 @@
     switch (c.st) {
       case 'idle': {
         if (c.hy < ty) c.hy = Math.min(ty, c.hy + 12 * k * dt); else c.hy = U.approach(c.hy, ty, 2, dt);
-        if (c.queue) { const q = c.queue; c.queue = null; command(c, { z: q.z }); break; }
+        if (c.cmdQ) { const q = c.cmdQ; c.cmdQ = null; command(c, { z: q.z }); break; }
         const tr = stopTruck();
         if (P.inputT > autoWait('idle') && Gm.t > c.startAt && c.stT > 0.3) {
           if (tr && tr.boxes.length && !tr.ret && !tr.boxes[tr.boxes.length - 1].open) setGoal(c, { k: 'truck', t: tr, pick: true });
@@ -628,7 +630,7 @@
         const top = surf(tg);
         c.zt = U.approach(c.zt, tZ(tg), 8, dt);
         const d = c.hy - top;
-        c.hy = Math.max(top, c.hy - Math.min(15 * k, 1.4 + d * 2.4) * dt);
+        c.hy = Math.max(top, c.hy - Math.min(15 * k, (1.4 + d * 2.4) * k) * dt);
         if (c.hy <= top + 0.01) { go(c, 'lock'); call('clunk', 0.9, 0); }
         break;
       }
@@ -657,7 +659,7 @@
         c.hy = Math.min(ty, c.hy + (c.box && c.box.empty ? 14 : 11) * k * dt);
         if (c.hy >= ty - 0.01) {
           go(c, c.box ? 'carry' : 'idle');
-          if (c.queue) { const q = c.queue; c.queue = null; command(c, { z: q.z }); }
+          if (c.cmdQ) { const q = c.cmdQ; c.cmdQ = null; command(c, { z: q.z }); }
         }
         break;
       }
@@ -677,7 +679,7 @@
         let vt = c.hold ? V_HOLD : c.vSet;
         if (!c.hold && c.vSet === 0 && P.inputT > autoWait('over') && c.stT > 0.25) {
           c.auto = !P.active || P.rush;
-          c.vSet = c.auto ? 5.2 : V_TAP; vt = c.vSet;
+          c.vSet = c.auto ? (P.active ? 5.2 : 7.4) : V_TAP; vt = c.vSet;
         }
         c.vCur = vt > c.vCur ? Math.min(vt, c.vCur + 16 * dt) : Math.max(vt, c.vCur - 20 * dt);
         if (c.hold) c.auto = false;
@@ -796,6 +798,7 @@
       if (f.type === 'star') { f.vy -= 3 * dt; }
       else if (f.type === 'dust') { f.vx *= Math.exp(-dt * 1.5); f.vz *= Math.exp(-dt * 1.5); f.vy *= Math.exp(-dt * 1.2); }
       else if (f.type === 'gull') { f.vy += 1.5 * dt; }
+      else if (f.type === 'spray') { f.vy -= 9.81 * dt; }
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
     }
     P.fx = P.fx.filter((f) => f.t < f.life);

@@ -268,6 +268,8 @@
       const S = GC.ship;
       S.cont(ctx, x, y - S.TIER + 0.02, z, c.load, 1 | 2 | (cam.y < y - S.TIER ? 4 : 0), dist);
       if (!c.lod) S.contDetail(ctx, x, y - S.TIER + 0.02, z, 3, dist);
+      /* 空っぽのコンテナは扉がひらいている */
+      if (c.box && c.box.door > 0.02) S.contDoors(ctx, x, y - S.TIER + 0.02, z, c.load, c.box.door, dist);
     }
     /* ワイヤー（トロリーの滑車 → ヘッドブロック） */
     ctx.strokeStyle = L.col(DARK, 0, 0, -1, dist, null);
@@ -282,13 +284,15 @@
     GC.beam(ctx, x - 1.4, y + 1.0, z, x + 1.4, y + 1.0, z, 2.3, 0.4, SPR, { side: [0, 0, 1] });
     /* ロックの合図の明かり（両端） */
     const on = c.lock > 0.5;
+    /* つつきすぎ・熱いとき：黄色く点滅 */
+    const warn = (c.warn > 0 || c.stuck) && (Math.floor(GC.game.t * 6) % 2 === 0);
     for (const ex of [-6.1, 6.1]) {
       if (!cam.p(x + ex, y + 1.0, z - 1.3)) continue;
       const k = cam.k(cam.sz);
-      const r = Math.max(1.4, k * 0.28);
-      ctx.fillStyle = on ? 'rgb(120,255,140)' : 'rgb(255,90,70)';
+      const r = Math.max(1.4, k * 0.28) * (warn ? 1.4 : 1);
+      ctx.fillStyle = warn ? 'rgb(255,214,80)' : on ? 'rgb(120,255,140)' : 'rgb(255,90,70)';
       ctx.beginPath(); ctx.arc(cam.sx, cam.sy, r, 0, U.TAU); ctx.fill();
-      ctx.fillStyle = on ? 'rgba(120,255,140,0.25)' : 'rgba(255,90,70,0.22)';
+      ctx.fillStyle = warn ? 'rgba(255,214,80,0.3)' : on ? 'rgba(120,255,140,0.25)' : 'rgba(255,90,70,0.22)';
       ctx.beginPath(); ctx.arc(cam.sx, cam.sy, r * 3, 0, U.TAU); ctx.fill();
     }
   }

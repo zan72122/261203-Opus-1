@@ -260,6 +260,19 @@
     }
   };
 
+  /* ---------- 岸壁に直接置いたコンテナの山 ---------- */
+  port.drawStack = function (ctx, x, z, boxes) {
+    const S = GC.ship, dist = cam.dist(x, QY + 2, z);
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i], y = QY + S.TIER * i;
+      if (b.tilt) { S.contTilted(ctx, x, y, z, b, dist); continue; }
+      const top = i === boxes.length - 1 && cam.y > y + S.TIER ? 8 : 0;
+      S.cont(ctx, x, y, z, b.col, 3 | top, dist);
+      S.contDetail(ctx, x, y, z, 3, dist);
+      if (b.door > 0.02) S.contDoors(ctx, x, y, z, b.col, b.door, dist);
+    }
+  };
+
   /* ---------- トレーラー（ヘッド＋シャーシ＋コンテナ） ---------- */
   const CAB = [H('#e8e6e0'), H('#e0a92a'), H('#3e6fb0'), H('#d65a2a')];
   /* t: { x, z, dir(+1/-1), ang, col, cont(色番号 or -1), a(不透明度) } */
@@ -271,12 +284,12 @@
     /* 前向き f=(ca,0,sa)。点 (前, 高さ, 横) → 世界 */
     const P = (fw, y, sd) => [t.x + ca * fw - sa * sd, QY + y, t.z + sa * fw + ca * sd];
     const bm = (a0, a1, w, h, col) => { const p0 = P(a0[0], a0[1], a0[2]), p1 = P(a1[0], a1[1], a1[2]); GC.beam(ctx, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], w, h, col); };
-    /* 車輪（黒い箱） */
-    const tire = [30, 30, 32];
-    bm([-5.5, 0.55, 0], [-3.6, 0.55, 0], 2.5, 1.1, tire);
-    bm([6.2, 0.55, 0], [7.4, 0.55, 0], 2.3, 1.1, tire);
+    /* 車輪（黒い箱）：積みすぎるとぺしゃんこ */
+    const tire = [30, 30, 32], sq = t.squish || 0, th = 1.1 * (1 - 0.55 * sq), dn = sq * 0.35;
+    bm([-5.5, th * 0.5, 0], [-3.6, th * 0.5, 0], 2.5 + sq * 0.5, th, tire);
+    bm([6.2, th * 0.5, 0], [7.4, th * 0.5, 0], 2.3 + sq * 0.4, th, tire);
     /* シャーシ */
-    bm([-6.2, 1.25, 0], [5.6, 1.25, 0], 2.2, 0.35, [60, 62, 66]);
+    bm([-6.2, 1.25 - dn, 0], [5.6, 1.25 - dn, 0], 2.2, 0.35, [60, 62, 66]);
     /* ヘッド（運転台） */
     const cc = CAB[t.col % CAB.length];
     bm([5.4, 1.4, 0], [8.0, 1.4, 0], 2.4, 1.1, [70, 72, 76]);
@@ -287,11 +300,15 @@
       const k = cam.k(cam.sz);
       ctx.fillStyle = 'rgba(30,40,60,0.75)'; ctx.fillRect(cam.sx - k * 0.9, cam.sy - k * 0.45, k * 1.8, k * 0.7);
     }
-    /* コンテナ */
-    if (t.cont >= 0) {
-      const c = P(-0.3, 1.45, 0);
-      GC.ship.cont(ctx, c[0], c[1], c[2], t.cont, ca > 0 ? 3 : 1, dist);
+    /* コンテナ（下から順に。2段より上はゆらゆら） */
+    const bx = t.boxes || [];
+    for (let i = 0; i < bx.length; i++) {
+      const b = bx[i];
+      const c = P(-0.3, 1.45 - dn + i * GC.ship.TIER, i ? (t.sway || 0) * i : 0);
+      const top = i === bx.length - 1 && cam.y > c[1] + GC.ship.TIER ? 8 : 0;
+      GC.ship.cont(ctx, c[0], c[1], c[2], b.col, (ca > 0 ? 3 : 1) | top, dist);
       GC.ship.contDetail(ctx, c[0], c[1], c[2], 3, dist);
+      if (b.door > 0.02 && ca > 0.98) GC.ship.contDoors(ctx, c[0], c[1], c[2], b.col, b.door, dist);
     }
     ctx.globalAlpha = 1;
     void WHITE; void RAIL;

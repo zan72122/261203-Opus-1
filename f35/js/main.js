@@ -1,7 +1,7 @@
 /* ガントリークレーン — 起動・描く順番・明かり・合図・入力・メインループ */
 (function (g) {
   'use strict';
-  const GC = g.GC, U = GC.U, V = GC.view, cam = GC.cam, L = GC.light, SKY = GC.sky, S = GC.ship, port = GC.port, CR = GC.crane, G = GC.game;
+  const GC = g.GC, U = GC.U, V = GC.view, cam = GC.cam, L = GC.light, SKY = GC.sky, S = GC.ship, port = GC.port, CR = GC.crane, G = GC.game, FX = GC.fx;
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d', { alpha: false });
   const speed = parseFloat(GC.param('speed', '1')) || 1;
@@ -36,6 +36,17 @@
     }
   }
   GC.setCamera = setCamera;
+  /* 画角を変える：いまの絵を覚えておいて、ゆっくり消す */
+  let snap = null, dissolve = 0, dissolveT = -9;
+  GC.switchCam = function (mode) {
+    if (GC.camMode === mode) return;
+    if (!snap || snap.width !== canvas.width || snap.height !== canvas.height) snap = U.canvas(canvas.width, canvas.height);
+    const sc = snap.getContext('2d');
+    sc.setTransform(1, 0, 0, 1, 0, 0); sc.drawImage(canvas, 0, 0);
+    dissolve = 1; dissolveT = G.t;
+    GC.camMode = mode;
+    setCamera();
+  };
   function resize() {
     const w = g.innerWidth || 1194, h = g.innerHeight || 834;
     const d = Math.min(g.devicePixelRatio || 1, 2);
@@ -104,20 +115,35 @@
     /* 岸壁・ヤード */
     port.drawGround(ctx);
     port.drawLines(ctx);
-    /* トレーラー（遠い順） */
-    const tr = G.trucks.slice().sort((a, b) => cam.dist(b.x, 3, b.z) - cam.dist(a.x, 3, a.z));
-    for (const k of tr) port.drawTruck(ctx, k);
+    /* トレーラーと、岸壁に置いたコンテナ（遠い順） */
+    const tr = G.trucks.map((k) => ({ d: cam.dist(k.x, 3, k.z), draw: (c) => port.drawTruck(c, k) }));
+    FX.groundDrawables(tr);
+    tr.sort((a, b) => b.d - a.d);
+    for (const k of tr) k.draw(ctx);
+    /* こぼれた中身・落ちている途中のコンテナ */
+    FX.drawItems(ctx);
+    FX.drawFalling(ctx);
     /* カモメ（クレーンより遠いもの） → クレーン（遠い順） → カモメ（手前） */
     const heroD = cam.dist(G.cranes[0].x, 40, -20);
     drawGulls(ctx, t, heroD, 1e9);
     for (let i = G.cranes.length - 1; i >= 0; i--) CR.draw(ctx, G.cranes[i], G.cranes[i].inShip);
     drawGulls(ctx, t, 0, heroD);
+    FX.drawGull(ctx);
+    FX.drawFx(ctx);
     if (pf) pf('scene');
     copyRefl();
     if (pf) pf('copy');
     drawLights(ctx, t);
     if (pf) pf('lights');
+    FX.drawGuide(ctx);
     drawUI(ctx, t);
+    /* 画角を変えたときのディゾルブ（前の絵をうすくしていく） */
+    dissolve = G.t < dissolveT ? 0 : Math.max(0, 1 - (G.t - dissolveT) / 1.1);
+    if (dissolve > 0 && snap) {
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.smooth(dissolve);
+      ctx.drawImage(snap, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
     if (G.fade < 1) { ctx.fillStyle = 'rgba(30,24,40,' + (1 - G.fade).toFixed(3) + ')'; ctx.fillRect(0, 0, W, H); }
   }
 
@@ -329,27 +355,42 @@
     ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.stroke();
   }
   function replayRect() { const s = Math.min(V.W, V.H) * 0.1; return { x: V.W - s - 22, y: V.H - s - 22, s }; }
+  let lastHint = null;
   function drawUI(c, t) {
-    /* はじめ：主役のクレーンのスプレッダーのまわりに輪と指 */
-    if (G.hint > 0.01) {
-      const hc = G.cranes[0], p = CR.hangPos(hc);
-      if (cam.p(p.x, p.y - 1.5, p.z)) {
-        const x = cam.sx, y = cam.sy, R = Math.max(34, Math.min(V.W, V.H) * 0.07);
+    /* 合図（文字なし）：tap＝輪と指、hold＝指で押しつづける、rub＝指でこする */
+    const hp = G.hintP || lastHint;
+    if (G.hintP) lastHint = G.hintP;
+    if (G.hint > 0.01 && hp && cam.p(hp.x, hp.y, hp.z)) {
+      const x = cam.sx, y = cam.sy, R = Math.max(34, Math.min(V.W, V.H) * 0.07);
+      let fx = x + R * 0.55, fy = y + R * 0.5;
+      if (hp.kind === 'hold') {
+        const u = (t * 0.6) % 1;
+        ring(x, y, R * 0.9, 0.5 * G.hint, 4);
+        ctx.strokeStyle = 'rgba(150,255,170,' + (0.9 * G.hint).toFixed(3) + ')'; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.arc(x, y, R * 0.9, -Math.PI / 2, -Math.PI / 2 + U.TAU * u); ctx.stroke();
+        fy += Math.min(1, u * 4) * 6;
+      } else if (hp.kind === 'rub') {
+        fx += Math.sin(t * 7) * R * 0.6;
+        for (let i = 0; i < 2; i++) { const u = ((t * 0.8 + i * 0.5) % 1); ring(x, y, R * (0.7 + u * 0.8), 0.5 * (1 - u) * G.hint, 3); }
+      } else {
         for (let i = 0; i < 2; i++) {
           const u = ((t * 0.8 + i * 0.5) % 1);
           ring(x, y, R * (0.7 + u * 0.8), 0.7 * (1 - u) * G.hint, 4);
         }
-        const bob = Math.sin(t * 5) * 6;
-        c.save(); c.globalAlpha = G.hint;
-        c.translate(x + R * 0.55, y + R * 0.5 + bob); c.rotate(-0.5);
-        c.fillStyle = 'rgba(255,255,255,0.95)'; c.strokeStyle = 'rgba(60,60,70,0.6)'; c.lineWidth = 2;
-        c.beginPath(); U.rrect(c, -R * 0.13, -R * 0.75, R * 0.26, R * 0.8, R * 0.13); c.fill(); c.stroke();
-        c.beginPath(); U.rrect(c, -R * 0.34, -R * 0.15, R * 0.68, R * 0.6, R * 0.22); c.fill(); c.stroke();
-        c.restore();
+        fy += Math.sin(t * 5) * 6;
       }
+      c.save(); c.globalAlpha = G.hint;
+      c.translate(fx, fy); c.rotate(-0.5);
+      c.fillStyle = 'rgba(255,255,255,0.95)'; c.strokeStyle = 'rgba(60,60,70,0.6)'; c.lineWidth = 2;
+      c.beginPath(); U.rrect(c, -R * 0.13, -R * 0.75, R * 0.26, R * 0.8, R * 0.13); c.fill(); c.stroke();
+      c.beginPath(); U.rrect(c, -R * 0.34, -R * 0.15, R * 0.68, R * 0.6, R * 0.22); c.fill(); c.stroke();
+      c.restore();
     }
     /* さわったところの小さな輪 */
     for (const q of G.rings) { const k = q.t / 0.9; ring(q.x, q.y, 14 + 46 * U.easeOut(k), 0.45 * (1 - k), 2.5); }
+    /* 見つけたスタンプ（新しいもの）と、余韻のときのスタンプ帳 */
+    FX.drawNewStamps(c);
+    if (G.phase === 'after') FX.drawBoard(c, U.sat((G.t - G.tHorn - 28) / 2));
     /* もう一度（矢印の輪） */
     const a = G.replay.a;
     if (a > 0.01) {
@@ -367,25 +408,32 @@
 
   /* ---------- 入力 ---------- */
   function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  let down = null, lastDrag = null;
+  /* 押した・動かした・離したをそのまま渡す（長押し・なぞる・連打を区別するのはゲームの側） */
+  const downs = {};
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     GC.audio.unlock();
     const p = pos(e);
-    down = p; lastDrag = p;
     if (G.replay.a > 0.5) {
       const r = replayRect();
       if (Math.hypot(p.x - (r.x + r.s / 2), p.y - (r.y + r.s / 2)) < r.s * 0.75) { if (!G.fadeOut) { G.fadeOut = true; GC.audio.tap(); } return; }
     }
-    G.tap(p.x, p.y, false);
+    downs[e.pointerId] = p;
+    G.press(p.x, p.y, e.pointerId);
   }, { passive: false });
   canvas.addEventListener('pointermove', (e) => {
-    if (!down) return;
+    if (!downs[e.pointerId]) return;
     const p = pos(e);
-    if (Math.hypot(p.x - lastDrag.x, p.y - lastDrag.y) > 24) { lastDrag = p; G.tap(p.x, p.y, true); }
+    G.drag(p.x, p.y, e.pointerId);
   });
-  function up() { GC.audio.unlock(); down = null; }
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  function release(e) {
+    if (!downs[e.pointerId]) return;
+    const p = pos(e);
+    delete downs[e.pointerId];
+    G.release(p.x, p.y, e.pointerId);
+  }
+  canvas.addEventListener('pointerup', (e) => { GC.audio.unlock(); release(e); });
+  canvas.addEventListener('pointercancel', release);
   document.addEventListener('touchend', () => GC.audio.unlock(), { passive: true });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
 
@@ -415,7 +463,8 @@
   function autoTap(dt) {
     atT -= dt; if (atT > 0) return;
     atT = autotap === 'fast' ? 0.4 : 1.2;
-    G.tap(Math.random() * V.W, Math.random() * V.H, false);
+    const x = Math.random() * V.W, y = Math.random() * V.H;
+    G.press(x, y, 99); G.release(x, y, 99);
   }
 
   /* 確認用：?skip=秒 でその時刻まで進める */
