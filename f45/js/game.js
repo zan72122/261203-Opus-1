@@ -95,7 +95,8 @@
   }
   function camTarget(out) {
     var ph = G.phase;
-    if (ph === 'lift' || ph === 'play' || (ph === 'night' && G.ending === 'camp' && false)) { playView(out); return; }
+    /* 原っぱのキャンプは広く写す（小屋・山・池が入る） */
+    if (ph === 'lift' || ph === 'play' || ((ph === 'night' || ph === 'fade') && G.ending === 'camp')) { playView(out); return; }
     if (ph === 'fly' || ph === 'fade') {
       if (ph === 'fade' && G.ending) { parkView(out); return; }
       var F0 = G.F0;
@@ -336,7 +337,8 @@
     }
     this.hint = U.smooth(2, 3, t);
     /* だれもさわらなければ、自分で直す */
-    if (this.T - this.lastTouch > 22 && t > 22) {
+    var wait = this.broken ? 22 : 6;
+    if ((this.T - this.lastTouch > wait && t > wait) || t > wait + 16) {
       if (this.broken) { this.doorShut = true; H.door = 0; this.levelled = true; }
       this.toIdleFromStall(); this.startEngine();
     }
@@ -372,11 +374,14 @@
   G.playLogic = function (dt, since) {
     var tod = S.env.tod;
     /* 夕方：自分でヘリポートへ帰る */
-    if (tod >= 1.02 && !P.ground && !this.homeOrdered) {
+    /* （ほかへ飛ばされても、しばらくさわらなければまた帰る） */
+    /* すっかり暮れて30秒たったら、もう寄り道しないで帰る */
+    this.duskT = tod >= 1.28 ? (this.duskT || 0) + dt : 0;
+    if (tod >= 1.02 && !P.ground && (!this.homeOrdered || ((since > 8 || this.duskT > 30) && !(P.intent && (P.intent.home || P.intent.type === 'land'))))) {
       this.homeOrdered = true;
       var list = [];
-      if (P.load) list.push({ type: 'put', x: -3.8, z: PZ - 5.2 });
-      list.push({ type: 'land', x: 0, z: PZ });
+      if (P.load) list.push({ type: 'put', x: -3.8, z: PZ - 5.2, home: true });
+      list.push({ type: 'land', x: 0, z: PZ, home: true });
       P.order(list, 'careful');
     }
     /* 長いあいだ触らない：夕焼けの方へ飛んでいく */
@@ -390,6 +395,8 @@
     if (P.ground && !this.broken) {
       this.groundT = (this.groundT || 0) + dt;
       if (tod >= 0.86 && this.groundT > 3.5 && since > 2.5) this.engineOff();
+      /* すっかり暮れたら、下りたところでおやすみ（もう飛ばない） */
+      if (tod >= 1.2 && this.groundT > 2.2) this.engineOff();
       if (tod < 0.86 && since > 40) this.engineOff();
     } else this.groundT = 0;
     /* あふれた水たまりの上で低く飛ぶと乾く */
@@ -423,6 +430,8 @@
       return { x: W.HILL.x, z: W.HILL.z, r: W.HILL.R * 1.05 };
     }
     for (var i = 0; i < W.apples.length; i++) if (W.apples[i].st !== 'hop') return { x: W.apples[i].x, z: W.apples[i].z, r: 0.8 };
+    /* あふれた水たまり：低く飛んで風で乾かせる */
+    if (W.flood > 0.2 && W.floodPt && !ld) return { x: W.floodPt.x, z: W.floodPt.z, r: 3.5 };
     var c = W.crate;
     if (c && c.st !== 'gone' && c.st !== 'deliv' && (this.round + Math.floor(this.T / 30)) % 2 === 0) return { x: c.x, z: c.z, r: 1.6 };
     var b = W.bucket;
@@ -492,7 +501,7 @@
   /* 荷物を置いた */
   G.onPut = function (it, impact) {
     if (it.kind === 'crate' && W.onMat(it.x, it.z, 0.7)) {
-      var tier = it.apples < 4 ? 0 : impact < 1.15 ? 2 : impact < 2.5 ? 1 : 0;
+      var tier = it.apples < 4 ? 0 : impact < 1.3 ? 2 : impact < 2.6 ? 1 : 0;
       this.lastTier = tier; this.lastImpact = impact;
       if (impact >= 2.5) { W.spillApples(it, 2, 1.6); AU.play('bonk'); }
       it.st = 'deliv'; it.delivT = 0;
@@ -843,6 +852,7 @@
     if (k === 'door') { H.door = 0; return; }
     if (k === 'sock') { this.sockTap(); return; }
     var ld = P.load, list = null, o;
+    if ((P.ground && S.env.tod >= 1.2) || this.duskT > 30) { P.wobble = 1; P.wobT = 0; AU.play('soft'); return; }
     var lift = function () { if (P.ground) P.liftOff(); };
     switch (k) {
       case 'crate': case 'bucket':
@@ -882,6 +892,14 @@
         break;
       case 'ground': case 'sky':
         o = this.pointTarget(p.x, p.y);
+        /* 日がくれたら：地面をさわる＝そこに下りる（原っぱでおやすみ） */
+        if (k === 'ground' && S.env.tod >= 1.12 && W.canLand(o.x, o.z)) {
+          list = [];
+          if (ld) list.push({ type: 'put', x: o.x + 3.2, z: o.z - 1 });
+          list.push({ type: 'land', x: o.x, z: o.z });
+          if (mode !== 'dash') mode = 'careful';
+          break;
+        }
         list = [{ type: 'goto', x: o.x, y: o.y, z: o.z }];
         break;
     }

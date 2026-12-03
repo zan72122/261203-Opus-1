@@ -149,6 +149,7 @@
         a.vx *= fr; a.vz *= fr;
       }
       a.spin += Math.hypot(a.vx, a.vz) * dt / 0.11;
+      a.rest = a.t > 2 && Math.abs(a.vy) < 0.01 && Math.hypot(a.vx, a.vz) < 0.15;
     }
     /* 届いた箱を小屋の横へ */
     this.stackA = U.damp(this.stackA, this.stack, 2.5, dt);
@@ -416,7 +417,8 @@
     ctx.restore();
     /* あふれた水：上から流れて、ふもとに水たまり */
     if (this.flood > 0.01) {
-      var a0 = Math.atan2(-HILL.z, -HILL.x), fk = U.clamp(this.flood * 1.4, 0, 1);
+      /* 小屋にかくれない右手前へ流す */
+      var a0 = Math.atan2(-HILL.z, -HILL.x) + 0.6, fk = U.clamp(this.flood * 1.4, 0, 1);
       ctx.strokeStyle = 'rgba(150,200,240,' + (0.85 * fk).toFixed(3) + ')';
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -512,7 +514,7 @@
     var n = Math.min(4, Math.round(this.stackA));
     for (var s = 0; s < n; s++) {
       var bx = x0 - 1.3 - (s % 2) * 1.45, by = s >= 2 ? 0.9 : 0, bz = z0 + 1.2 + (s % 2) * 0.3;
-      drawCrateBox(ctx, bx, by + 0.9, bz, 0, 1, 0, 0.1 + s * 0.2, 6, false, 0, false);
+      drawCrateBox(ctx, bx, by + 0.9, bz, 0, 1, 0, 0.1 + s * 0.2, 6, false, 0, -1);
     }
     /* さわる所の箱 */
     var B = W.houseBox; B.x0 = 1e9; B.y0 = 1e9; B.x1 = -1e9; B.y1 = -1e9;
@@ -627,7 +629,8 @@
       if (!topVis && Q.z > 0) { /* 横からはふちの上に少しだけ */ }
       appleAt(ctx, Q.x, Q.y, 0.15 * s, red, shiny, i);
     }
-    /* つりひも（4本）：ゆるんでいる時はたれる */
+    /* つりひも（4本）：ゆるんでいる時はたれる（積んだ箱にはない） */
+    if (slack === -1) return;
     ctx.strokeStyle = U.rgb(lit([70, 66, 60], dist)); ctx.lineWidth = Math.max(0.7, 0.025 * s);
     cam.proj(x, y - (slack ? 0.55 : 0), z, Q);
     ctx.beginPath();
@@ -752,8 +755,11 @@
       if (d < nearD || d >= farD) continue;
       cam.proj(a.x, a.y, a.z, P); if (P.z < 1) continue;
       var red = lit(a.shiny ? [236, 40, 50] : [206, 40, 40], P.z, [0, 0, 0]);
-      appleAt(ctx, P.x, P.y, 0.13 * P.s, red, a.shiny, i);
-      a.sx = P.x; a.sy = P.y; a.sr = 0.13 * P.s;
+      /* 遠くても見つけやすい大きさ。地面で待っている間はときどき小さくはねる */
+      var r = Math.max(5.5, 0.13 * P.s), by = 0;
+      if (a.st !== 'hop' && a.rest) { var ph = (HL.time * 0.9 + i * 0.37) % 2.6; if (ph < 0.5) by = -Math.sin(ph / 0.5 * Math.PI) * r * 0.9; }
+      appleAt(ctx, P.x, P.y - r * 0.6 + by, r, red, a.shiny, i);
+      a.sx = P.x; a.sy = P.y - r * 0.6; a.sr = r;
     }
   };
   /* 地面の上の影（物の下） */

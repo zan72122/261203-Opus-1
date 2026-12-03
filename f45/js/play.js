@@ -470,7 +470,7 @@
       var floor = W.floorLoad(o.x, o.z) - loadDrop();   /* 荷物が地面につくヘリの高さ */
       out.y = floor - 0.9;
       /* 下ろす速さ：そっと／ふつう／いそぐ */
-      var rate = P.mode === 'careful' ? 0.55 : P.mode === 'dash' ? 2.6 : 1.1;
+      var rate = P.mode === 'careful' ? (H.y < floor + 1.2 ? 0.32 : 0.55) : P.mode === 'dash' ? 2.6 : 1.1;
       if (H.y > floor + 1.5) rate = Math.max(rate, 1.3);
       P.vy = Math.max(P.vy, -rate);
       if (dh > 2.6) o.stage = 0;
