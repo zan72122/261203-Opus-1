@@ -227,7 +227,7 @@
       case 'stop': case 'scenic': G.resume(); break;
       case 'back': turnTo('up', 1); break;
       case 'arrive': if (G.pt > 3) { G.k = Math.max(G.k, 0.7); depart(-1); } break;
-      case 'view': if (G.pt > 1) { G.k = Math.max(G.k, 0.7); depart(-1); } break;
+      case 'view': G.k = Math.max(G.k, 0.7); depart(-1); break;
     }
   };
   G.fastOn = function () { if (G.moving()) { if (!G.fast) G.emit('whoosh'); G.fast = true; } };
