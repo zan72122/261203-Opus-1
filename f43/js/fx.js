@@ -239,8 +239,10 @@
     for (var i = 0; i < F.p2.length; i++) {
       var q = F.p2[i], k = q.life / q.max, a = 1 - k;
       if (q.k === 'fw') {
-        ctx.fillStyle = 'hsla(' + q.hue.toFixed(0) + ',90%,68%,' + (a * 0.9).toFixed(3) + ')';
-        ctx.beginPath(); ctx.arc(q.x, q.y, 2.6 * (1 - 0.5 * k) + 0.8, 0, U.TAU); ctx.fill();
+        var col = 'hsla(' + q.hue.toFixed(0) + ',95%,70%,' + (a * 0.9).toFixed(3) + ')';
+        ctx.strokeStyle = col; ctx.lineWidth = 3.2 * (1 - 0.5 * k) + 1; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.07, q.y - q.vy * 0.07); ctx.stroke();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(q.x, q.y, 4.2 * (1 - 0.5 * k) + 1, 0, U.TAU); ctx.fill();
       } else if (q.k === 'st') {
         F.sparkle(ctx, q.x, q.y, q.s * Math.sin(Math.PI * k), 'rgba(255,250,210,' + (0.9 * Math.sin(Math.PI * k)).toFixed(3) + ')');
       } else {

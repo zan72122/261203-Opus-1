@@ -229,7 +229,7 @@
         case 'twinkle': notes([2093 + Math.random() * 300, 2637 + Math.random() * 300], t, 0.025, 0.09, 0.5); break;
         case 'morning': notes([523, 659, 784, 1047], t + 0.3, 0.05, 0.25, 1.4); for (i = 0; i < 4; i++) chirp(t + 1.4 + i * 0.16, 3000, 0.3); break;
       }
-    } catch (e) { }
+    } catch (e) { if (SK.debugAudio) console.error('audio', e && e.message); }
   };
 
   /* ---------- 運転台：モーター・走る音・ブレーキ・つなぎ目・洗車機・雨（毎フレーム） ---------- */
@@ -285,7 +285,7 @@
           nz(now + 0.01 + 2.5 / v, a, 0.07, 'lowpass', 500, 0.6, 0.8);
         }
       }
-    } catch (e) { }
+    } catch (e) { if (SK.debugAudio) console.error('audio', e && e.message); }
   };
 
   /* ---------- 毎フレーム：列車との距離で音を変える ---------- */
@@ -347,6 +347,6 @@
       hornF = fac;
       whineG.gain.setTargetAtTime(vk * 0.035 / (1 + Math.pow(dW / 40, 2)) + vk * 0.006 * farv, now, 0.06);
       A.hornLevel = U.clamp(1.4 / (1 + dN / 250), 0.15, 1);
-    } catch (e) { }
+    } catch (e) { if (SK.debugAudio) console.error('audio', e && e.message); }
   };
 })(window);

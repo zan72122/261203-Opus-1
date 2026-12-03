@@ -55,8 +55,8 @@
       var c0 = L.br + 16, c1 = c0 + L.br * 2.3, r0 = L.dashTop + L.dh * 0.3, r1 = L.dashTop + L.dh * 0.72;
       L.btn = { horn: [c0, r0], panto: [c1, r0], wiper: [c0, r1], rev: [c1, r1] };
       L.sp = [W * 0.5, L.dashTop + L.dh * 0.5, Math.min(L.dh * 0.36, W * 0.13)];
-      L.btn.door = [W * 0.5 + L.sp[2] + L.br * 1.6, L.dashTop + L.dh * 0.32];
-      L.tea = [W * 0.5 + L.sp[2] + L.br * 1.6, L.dashTop + 2];
+      L.btn.door = [W * 0.5 + L.sp[2] + L.br * 1.6, L.dashTop + L.dh * 0.25];
+      L.tea = [W * 0.5 + L.sp[2] + L.br * 1.6, L.dashTop + L.dh * 0.5];
     }
     /* レバー（右）：窓の下の方からダッシュボードまで、長く */
     L.lx = W - Math.max(58, m * 0.085);
@@ -90,7 +90,7 @@
       if (near(x, y, L.btn[b], r)) { press(b); ptr[id] = 'btn'; return; }
     }
     /* お茶・こぼれたお茶 */
-    if (near(x, y, [L.tea[0], L.tea[1] - L.br * 0.5], L.br * 1.6)) { tapTea(); ptr[id] = 'tea'; return; }
+    if (near(x, y, [L.tea[0], L.tea[1] + L.dh * 0.24], L.br * 1.7)) { tapTea(); ptr[id] = 'tea'; return; }
     /* お守り人形 */
     var cp = charmPos();
     if (near(x, y, cp, L.br * 1.4)) { pokeCharm(); ptr[id] = 'charm'; return; }
@@ -315,6 +315,14 @@
       if (wp.ang <= 0) { wp.ang = 0; wp.dir = 1; if (!wp.on) wp.ang = 0; else wipeSweep(); }
     }
     for (i = 0; i < st.foam.length; i++) st.foam[i].a = Math.min(1, st.foam[i].a + dt * 3);
+    /* 走っていると、あわは風で少しずつ飛んでいく（ワイパーならすぐ） */
+    if (st.v > 12 && !st.wash.inside) {
+      for (i = st.foam.length - 1; i >= 0; i--) {
+        var fo = st.foam[i]; fo.r -= dt * 0.0045 * (st.v / 40); fo.y -= dt * 0.012 * (st.v / 40); fo.x += (fo.x - 0.5) * dt * 0.02;
+        if (fo.r < 0.012) st.foam.splice(i, 1);
+      }
+      if (st.foam.length === 0 && st.hadFoam) { st.hadFoam = 0; addLog('wiped'); }
+    }
     for (i = st.bubbles.length - 1; i >= 0; i--) {
       var bb = st.bubbles[i]; bb.life += dt; bb.x += bb.vx * dt; bb.y += bb.vy * dt; bb.vx += (rnd() - 0.5) * 0.1 * dt;
       if (bb.life > bb.max || bb.y < -0.1) st.bubbles.splice(i, 1);
@@ -689,7 +697,7 @@
     if (b === 'wiper' && st.foam.length > 6 && !st.wiper.on) glow = 1;
     if (glow) {
       var gk = 0.5 + 0.5 * Math.sin(t * 6);
-      ctx.fillStyle = U.rgb([255, 240, 160], 0.35 * gk); ctx.beginPath(); ctx.arc(x, y, r * (1.35 + 0.15 * gk), 0, U.TAU); ctx.fill();
+      ctx.fillStyle = U.rgb([255, 240, 160], 0.14 + 0.3 * gk); ctx.beginPath(); ctx.arc(x, y, r * (1.35 + 0.15 * gk), 0, U.TAU); ctx.fill();
     }
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, y + r * 0.12, r * 1.04, 0, U.TAU); ctx.fill();
     var gr = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);

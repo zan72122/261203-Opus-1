@@ -304,11 +304,11 @@
         break;
       case 'ending':
         /* 夜の終わり方：空を見上げる */
-        yawT = G.ending === 'end_bubble' ? -40 * D : -18 * D; pitchT = (G.ending === 'end_bubble' ? 6 : 9) * D; rate = 0.8;
+        yawT = G.ending === 'end_bubble' ? -40 * D : -50 * D; pitchT = (G.ending === 'end_bubble' ? 6 : 11) * D; rate = 0.8;
         G.nextFx -= dt;
         if (G.nextFx <= 0) {
           G.nextFx = G.ending === 'end_perfect' ? 0.9 + Math.random() * 0.6 : 1.1 + Math.random() * 0.8;
-          var ex = cam.W * (0.25 + Math.random() * 0.5), ey = cam.H * (0.12 + Math.random() * 0.22);
+          var ex = cam.W * (0.15 + Math.random() * 0.5), ey = cam.H * (0.12 + Math.random() * 0.22);
           if (G.ending === 'end_sway' || G.ending === 'end_normal') { ex = cam.W * (0.3 + Math.random() * 0.5); }
           endingFx(ex, ey, false);
         }
