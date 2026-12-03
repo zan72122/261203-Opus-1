@@ -6,7 +6,10 @@
   'use strict';
   var SEI = g.SEI, U = SEI.U, V = SEI.view, cam = SEI.cam, Wd = SEI.world, S = SEI.scene;
   var BK = SEI.block = { ready: false };
-  var B = Wd.block, BASE = Wd.base, SUN = Wd.sun, WN = Wd.win;
+  /* 光線追跡は自分の箱（高さ BK.h）で行う（水の量で氷の高さが変わる） */
+  var WB = Wd.block, B = { x0: WB.x0, x1: WB.x1, y0: WB.y0, y1: WB.y1, z0: WB.z0, z1: WB.z1 };
+  var BASE = Wd.base, SUN = Wd.sun, WN = Wd.win;
+  BK.box = B; BK.h = B.y1;
   var N_ICE = 1.31;
   var ABS = [0.3, 0.12, 0.04];       /* 1m あたりの吸収（赤がよく吸われて青緑になる） */
   var job = null;
@@ -133,8 +136,9 @@
         var f = -pz / dz;
         if (f > 0 && f < te) {
           var qx = px + dx * f, qy = py + dy * f;
-          var rad = 0.26 + 0.05 * nz(qy * 7 + 2, 4.5), hy = B.y1 - 0.11 + 0.03 * nz(qx * 6, 8.5);
-          var core = U.sstep(rad, rad - 0.16, Math.abs(qx)) * U.sstep(B.y0 + 0.03, B.y0 + 0.15, qy) * U.sstep(hy + 0.06, hy - 0.04, qy);
+          var hk = U.sat((B.y1 - B.y0) / 0.56);
+          var rad = 0.26 + 0.05 * nz(qy * 7 + 2, 4.5), hy = B.y1 - 0.11 * hk + 0.03 * hk * nz(qx * 6, 8.5);
+          var core = U.sstep(rad, rad - 0.16, Math.abs(qx)) * U.sstep(B.y0 + 0.03 * hk, B.y0 + 0.15 * hk, qy) * U.sstep(hy + 0.06 * hk, hy - 0.04 * hk, qy) * hk;
           if (core > 0.01) milk += core * (0.55 + 0.45 * nz(qx * 14, qy * 14)) * 0.035 / Math.max(0.2, Math.abs(dz));
         }
       }
@@ -193,6 +197,7 @@
     var cA = U.canvas(w, h), cB = U.canvas(w, h);
     job = { x0: x0, y0: y0, w: w, h: h, row: 0, A: cA.getContext('2d').createImageData(w, h), B: cB.getContext('2d').createImageData(w, h), cA: cA, cB: cB };
     BK.ready = false;
+    BK.h = B.y1;
     bgD = S.bgData.data; bgW = S.bgData.width; bgH = S.bgData.height;
     if (!caus && SEI.light && SEI.light.causticTile) {
       var ct = SEI.light.causticTile(); causN = ct.width; caus = SEI.light.causData.data;
@@ -227,16 +232,23 @@
       cA.beginPath(); cA.arc(q[0] * d, q[1] * d, (0.3 + r() * 0.8) * d, 0, U.TAU); cA.fill();
     }
     job.A = job.B = null;
-    /* 背景の読み出しはもう要らない（メモリを空ける） */
-    bgD = null; S.bgData = null;
+    /* 背景の読み出しは、高さが変わったときの作りなおしに使うので、とっておく */
     BK.imgA = job.cA; BK.imgB = job.cB; BK.at = [job.x0, job.y0];
     BK.ready = true;
   }
   BK.finishNow = function () { while (job && !BK.ready) BK.work(1000); };
+  /* 氷の高さを変える（ちがえば絵を作りなおす） */
+  BK.setHeight = function (h) {
+    h = U.clamp(h, B.y0 + 0.02, Wd.RIM);
+    if (Math.abs(h - BK.h) < 0.004 && (BK.ready || job)) return false;
+    B.y1 = h; BK.resize();
+    return true;
+  };
   /* 表面をゆっくりすべり落ちる水のしずく（余韻） */
   var sweat = [], rs = U.rng(808);
   BK.update = function (dt, G) {
-    if (G.phase !== 'after' && G.phase !== 'lift') return;
+    for (var e = 0; e < G.ev.length; e++) if (G.ev[e].type === 'lower') { shards = null; crackGeo.length = 0; sweat.length = 0; }
+    if (G.phase !== 'after' && G.phase !== 'lift' || !G.blockShown()) return;
     if (G.reveal > 0.5 && sweat.length < 4 && rs() < dt * 0.5) {
       var onFront = rs() < 0.7;
       sweat.push({ f: onFront, u: 0.06 + rs() * 0.88, v: 0, sp: 0.02 + rs() * 0.025, t: 0, wob: rs() * 9 });
@@ -255,67 +267,276 @@
     return cam.p(B.x0 - 0.001, y, B.z0 + (B.z1 - B.z0) * s2.u + w, out);
   }
 
+  /* ---------- こなごな（うすい板が割れたかけら） ---------- */
+  var shards = null, crackGeo = [];
+  function splitPoly(poly, r) {
+    var cx = 0, cz = 0, i;
+    for (i = 0; i < poly.length; i++) { cx += poly[i][0] / poly.length; cz += poly[i][1] / poly.length; }
+    var a = r() * Math.PI, nx = Math.cos(a), nz2 = Math.sin(a), A = [], Bq = [];
+    for (i = 0; i < poly.length; i++) {
+      var p = poly[i], q2 = poly[(i + 1) % poly.length];
+      var dp = (p[0] - cx) * nx + (p[1] - cz) * nz2, dq = (q2[0] - cx) * nx + (q2[1] - cz) * nz2;
+      if (dp >= 0) A.push(p); else Bq.push(p);
+      if (dp >= 0 !== dq >= 0) { var u = dp / (dp - dq), m = [p[0] + (q2[0] - p[0]) * u, p[1] + (q2[1] - p[1]) * u]; A.push(m); Bq.push(m); }
+    }
+    return [A, Bq];
+  }
+  function area2(p) { var s2 = 0; for (var i = 0; i < p.length; i++) { var a = p[i], b = p[(i + 1) % p.length]; s2 += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s2) / 2; }
+  function makeShards() {
+    var r = U.rng(77 + ((SEI.game.round || 1) * 13)), list = [[[B.x0, B.z0], [B.x1, B.z0], [B.x1, B.z1], [B.x0, B.z1]]];
+    while (list.length < 8) {
+      list.sort(function (a, b) { return area2(b) - area2(a); });
+      var pr = splitPoly(list.shift(), r);
+      if (pr[0].length >= 3) list.push(pr[0]); if (pr[1].length >= 3) list.push(pr[1]);
+    }
+    shards = list.map(function (pl) {
+      var cx = 0, cz = 0;
+      pl.forEach(function (p) { cx += p[0] / pl.length; cz += p[1] / pl.length; });
+      return { pl: pl, cx: cx, cz: cz, dx: cx * (0.15 + r() * 0.2), dz: cz * (0.2 + r() * 0.3), rot: (r() - 0.5) * 0.5, t: 0 };
+    });
+  }
+  function drawShards(c, G, t, off) {
+    if (!shards) makeShards();
+    var h = B.y1 - B.y0, y = B.y0 + h;
+    c.save();
+    for (var i = 0; i < shards.length; i++) {
+      var sd = shards[i], u = U.easeOut(U.sat((G.t - (G.shatterAt || G.t)) / 0.5));
+      var cr = Math.cos(sd.rot * u), sr = Math.sin(sd.rot * u), top = [], bot = [];
+      for (var k = 0; k < sd.pl.length; k++) {
+        var px = sd.pl[k][0] - sd.cx, pz = sd.pl[k][1] - sd.cz;
+        var wx = sd.cx + sd.dx * u + px * cr - pz * sr + off, wz = sd.cz + sd.dz * u + px * sr + pz * cr;
+        top.push([wx, y, wz]); bot.push([wx, B.y0, wz]);
+      }
+      /* 側面（手前） */
+      for (k = 0; k < top.length; k++) {
+        var a = top[k], b = top[(k + 1) % top.length], a2 = bot[k], b2 = bot[(k + 1) % top.length];
+        V.path(c, [a, b, b2, a2]);
+        c.fillStyle = 'rgba(160,205,230,0.45)'; c.fill();
+      }
+      V.path(c, top);
+      c.fillStyle = 'rgba(215,238,250,0.5)'; c.fill();
+      c.strokeStyle = 'rgba(250,253,255,0.85)'; c.lineWidth = 1.2; c.stroke();
+    }
+    c.restore();
+  }
+
+  /* ---------- ひび（たたいた所から、枝分かれする白い線） ---------- */
+  function crackFor(cr) {
+    if (cr.g) return cr.g;
+    var r = U.rng((cr.s * 1000) | 0), face = 'top', w = cam.onPlaneY(cr.x, cr.y, B.y1);
+    if (!w || w[0] < B.x0 || w[0] > B.x1 || w[2] < B.z0 || w[2] > B.z1) {
+      w = cam.onPlaneZ(cr.x, cr.y, B.z0); face = 'front';
+      if (!w || w[0] < B.x0 || w[0] > B.x1 || w[1] < B.y0 || w[1] > B.y1) { w = [U.clamp(w ? w[0] : 0, B.x0 + 0.1, B.x1 - 0.1), (B.y0 + B.y1) / 2, B.z0]; }
+    }
+    var lines = [];
+    for (var b = 0; b < 4 + ((r() * 3) | 0); b++) {
+      var a = r() * U.TAU, pts = [w.slice()], p = w.slice(), len = 0.04 + r() * 0.05;
+      for (var st = 0; st < 5; st++) {
+        a += (r() - 0.5) * 0.8;
+        if (face === 'top') { p = [p[0] + Math.cos(a) * len, B.y1, U.clamp(p[2] + Math.sin(a) * len, B.z0, B.z1)]; p[0] = U.clamp(p[0], B.x0, B.x1); }
+        else { p = [U.clamp(p[0] + Math.cos(a) * len, B.x0, B.x1), U.clamp(p[1] + Math.sin(a) * len, B.y0, B.y1), B.z0]; }
+        pts.push(p); len *= 0.85;
+      }
+      lines.push(pts);
+    }
+    cr.g = lines;
+    return lines;
+  }
+  function drawCracks(c, G, off) {
+    if (!G.cracks.length) return;
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    var a = [0, 0, 0];
+    for (var pass = 0; pass < 2; pass++) {
+      c.strokeStyle = pass ? 'rgba(255,255,255,0.9)' : 'rgba(200,230,250,0.25)'; c.lineWidth = pass ? 1.1 : 4;
+      c.beginPath();
+      for (var i = 0; i < G.cracks.length; i++) {
+        var L = crackFor(G.cracks[i]);
+        for (var j = 0; j < L.length; j++) for (var k = 0; k < L[j].length; k++) { cam.p(L[j][k][0] + off, L[j][k][1], L[j][k][2], a); if (k) c.lineTo(a[0], a[1]); else c.moveTo(a[0], a[1]); }
+      }
+      c.stroke();
+    }
+    c.restore();
+  }
+
   /* ---------- 毎フレーム ---------- */
   var q = [0, 0, 0];
   function face(c, pts) { V.path(c, pts); }
+  function hullBox(x0, y0, z0, x1, y1, z1) { return SEI.props.boxHull(x0, y0, z0, x1, y1, z1, 0); }
+  function fillHull(c, h) { c.beginPath(); c.moveTo(h[0][0], h[0][1]); for (var i = 1; i < h.length; i++) c.lineTo(h[i][0], h[i][1]); c.closePath(); }
   BK.draw = function (c, G, t) {
     if (!BK.ready) BK.finishNow();
-    var d = V.dpr, sun = G.sun;
-    var top = [[B.x0, B.y1, B.z0], [B.x1, B.y1, B.z0], [B.x1, B.y1, B.z1], [B.x0, B.y1, B.z1]];
-    var front = [[B.x0, B.y0, B.z0], [B.x1, B.y0, B.z0], [B.x1, B.y1, B.z0], [B.x0, B.y1, B.z0]];
-    var left = [[B.x0, B.y0, B.z0], [B.x0, B.y0, B.z1], [B.x0, B.y1, B.z1], [B.x0, B.y1, B.z0]];
+    var d = V.dpr, sun = G.sun, M = SEI.mold;
+    var off = G.phase === 'away' ? SEI.props.awayOff(G) : 0;
+    var fade = G.phase === 'away' ? 1 - U.sstep(0.55, 1, G.away) : 1;
+    if (fade <= 0.01) return;
+    var bx0 = B.x0 + off, bx1 = B.x1 + off;
+    var top = [[bx0, B.y1, B.z0], [bx1, B.y1, B.z0], [bx1, B.y1, B.z1], [bx0, B.y1, B.z1]];
+    var front = [[bx0, B.y0, B.z0], [bx1, B.y0, B.z0], [bx1, B.y1, B.z0], [bx0, B.y1, B.z0]];
+    var left = [[bx0, B.y0, B.z0], [bx0, B.y0, B.z1], [bx0, B.y1, B.z1], [bx0, B.y1, B.z0]];
+    var shift = 0;
+    if (off) { var p0 = cam.p(0, (B.y0 + B.y1) / 2, 0, [0, 0, 0]), p1 = cam.p(off, (B.y0 + B.y1) / 2, 0, [0, 0, 0]); shift = [p1[0] - p0[0], p1[1] - p0[1]]; }
     c.save();
-    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = fade;
+    if (G.shattered) { c.setTransform(d, 0, 0, d, 0, 0); drawShards(c, G, t, off); c.restore(); return; }
+    c.setTransform(1, 0, 0, 1, shift ? shift[0] * d : 0, shift ? shift[1] * d : 0);
     c.drawImage(BK.imgA, BK.at[0], BK.at[1]);
     c.globalCompositeOperation = 'lighter';
-    c.globalAlpha = Math.min(1, sun);
+    c.globalAlpha = Math.min(1, sun) * fade * (1 - 0.6 * G.cloud);
     c.drawImage(BK.imgB, BK.at[0], BK.at[1]);
     c.restore();
     c.save();
     c.setTransform(d, 0, 0, d, 0, 0);
+    c.globalAlpha = fade;
+    var hb = hullBox(bx0, B.y0, B.z0, bx1, B.y1, B.z1);
+    /* 色：外側の氷から順に、内側の箱を重ねて塗る（中ほど色がこい） */
+    var bins = G.bins, NB = bins.length, i = 0, qMax = G.mode === 'tub' ? G.hollowP : 1;
+    if (bins.some(function (b) { return b; })) {
+      c.save();
+      c.globalCompositeOperation = 'multiply';
+      while (i < NB) {
+        var b = bins[i];
+        if (!b || i / NB >= qMax) { i++; continue; }
+        var j = i + 1;
+        while (j < NB && bins[j] && Math.abs(bins[j].c[0] - b.c[0]) + Math.abs(bins[j].c[1] - b.c[1]) + Math.abs(bins[j].c[2] - b.c[2]) < 0.08) j++;
+        var sh = M.openShape(i / NB, 0), shB = M.openShape(Math.min(qMax, j / NB) - 1e-3, 0);
+        var ix = Math.max(0.02, sh.hx), iz = Math.max(0.02, sh.hz);
+        c.globalAlpha = fade * (0.35 + 0.55 * b.a);
+        fillHull(c, hullBox(off - ix, B.y0 + 0.01, -iz, off + ix, B.y1, iz));
+        c.fillStyle = U.css(U.mix3([1, 1, 1], b.c, 0.5 + 0.45 * b.a)); c.fill();
+        void shB;
+        i = j;
+      }
+      c.restore();
+      /* 上の面には、凍った順の輪がはっきり出る */
+      c.save(); c.beginPath(); face(c, top); c.clip();
+      if (off) c.translate(shift[0], shift[1]);
+      M.setWY(B.y1); M.drawRings(c, G, t, qMax);
+      c.restore();
+    }
+    /* 白いにごり（速く凍らせた・雪がまじった） */
+    if (G.cloud > 0.02) {
+      c.save(); fillHull(c, hb); c.clip();
+      c.globalAlpha = fade * G.cloud * 0.6; c.fillStyle = '#e9f1f6'; c.fillRect(0, 0, V.W, V.H);
+      c.globalAlpha = fade * G.cloud * 0.55; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+      c.restore();
+    }
     /* 中でゆれる光 */
     var rv = U.smooth(G.reveal);
-    if (rv > 0.01 && SEI.light && SEI.light.causticTile) {
+    if (rv > 0.01 && SEI.light && SEI.light.causticTile && G.cloud < 0.8) {
       c.save();
       c.beginPath(); face(c, top); c.clip();
       if (!BK.cp) BK.cp = c.createPattern(SEI.light.causticTile(), 'repeat');
-      var A2 = V.localAffine([B.x0, B.y1, B.z0], [1, 0, 0], [0, 0, 1]), sc = 0.45 / 256;
+      var A2 = V.localAffine([bx0, B.y1, B.z0], [1, 0, 0], [0, 0, 1]), sc = 0.45 / 256;
       c.setTransform(d * A2[0] * sc, d * A2[1] * sc, d * A2[2] * sc, d * A2[3] * sc, d * A2[4], d * A2[5]);
       var ox = Math.sin(t * 0.23) * 30 + t * 2.5, oz = Math.cos(t * 0.19) * 30;
       c.translate(ox, oz);
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = 0.1 * sun * rv;
+      c.globalAlpha = 0.1 * sun * rv * fade * (1 - G.cloud);
       c.fillStyle = BK.cp; c.fillRect(-ox - 600, -oz - 600, 1600, 1600);
       c.restore();
+    }
+    /* おけ：まんなかがくぼんで、中が見える（水が入っていれば水面） */
+    if (G.mode === 'tub' && G.hollowP > 0) {
+      c.save();
+      if (off) c.translate(shift[0], shift[1]);
+      M.setWY(B.y1);
+      c.beginPath(); M.pathShapeQ(c, G.hollowP, 0, false);
+      var fz = cam.p(off, B.y1, B.z1 * 0.5, [0, 0, 0]), nzp = cam.p(off, B.y1, B.z0 * 0.5, [0, 0, 0]);
+      var hg = c.createLinearGradient(0, fz[1], 0, nzp[1]);
+      if (G.tubWater) {
+        hg.addColorStop(0, '#5f7c8f'); hg.addColorStop(1, '#1f3240');
+        c.fillStyle = hg; c.fill();
+        if (G.wconc > 0.02) { c.fillStyle = U.css(U.mix3(G.wcol, [0.05, 0.06, 0.08], 0.25), 0.25 + 0.6 * G.wconc); c.fill(); }
+        c.strokeStyle = 'rgba(230,245,255,0.5)'; c.lineWidth = 1.5; c.stroke();
+      } else {
+        hg.addColorStop(0, '#d9ecf6'); hg.addColorStop(0.5, '#8fb4c9'); hg.addColorStop(1, '#4c6c80');
+        c.fillStyle = hg; c.fill();
+        c.save(); c.clip(); c.globalAlpha = 0.35; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H); c.restore();
+        c.strokeStyle = 'rgba(250,253,255,0.85)'; c.lineWidth = 2; c.stroke();
+      }
+      c.restore();
+    }
+    /* ボールがはまっていた丸いくぼみ */
+    if (G.dent > 0) {
+      var m = V.localAffine([off + 0.01, B.y1 + 0.001, -0.01], [1, 0, 0], [0, 0, 1]);
+      c.save(); V.setLocal(c, m);
+      var dg = c.createLinearGradient(0, 0.2, 0, -0.2);
+      dg.addColorStop(0, 'rgba(70,110,135,0.55)'); dg.addColorStop(0.6, 'rgba(160,200,222,0.35)'); dg.addColorStop(1, 'rgba(235,248,255,0.7)');
+      c.fillStyle = dg; c.beginPath(); c.ellipse(0, 0, 0.3, 0.27, 0, 0, U.TAU); c.fill();
+      c.strokeStyle = 'rgba(250,253,255,0.8)'; c.lineWidth = 0.008; c.stroke();
+      c.restore();
+      c.setTransform(d, 0, 0, d, 0, 0);
     }
     /* はじめは表面に霜（白くくもる）→ とけて透きとおる */
     var fr = 1 - U.smooth(G.clear);
     if (fr > 0.01) {
       c.save();
       c.beginPath(); face(c, top); c.clip();
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.globalAlpha = 0.85 * fr + 0.04;
-      c.drawImage(SEI.mold.iceScr, SEI.mold.iceAt[0], SEI.mold.iceAt[1]);
+      c.setTransform(1, 0, 0, 1, shift ? shift[0] * d : 0, shift ? shift[1] * d : 0);
+      c.globalAlpha = (0.85 * fr + 0.04) * fade;
+      c.drawImage(M.iceScr, M.iceAt[0], M.iceAt[1]);
       c.restore();
       c.save();
       c.beginPath(); face(c, front); face(c, left); c.clip();
-      c.globalAlpha = 0.55 * fr; c.fillStyle = '#dce8f0'; c.fillRect(0, 0, V.W, V.H);
-      c.globalAlpha = 0.9 * fr; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+      c.globalAlpha = 0.55 * fr * fade; c.fillStyle = '#dce8f0'; c.fillRect(0, 0, V.W, V.H);
+      c.globalAlpha = 0.9 * fr * fade; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
       c.restore();
     }
+    /* 雪の帽子 */
+    if (G.snowCap > 0.01) {
+      var sk = G.snowCap;
+      c.save();
+      c.beginPath(); face(c, top); c.clip();
+      c.globalAlpha = Math.min(1, sk * 1.3) * 0.92 * fade; c.fillStyle = '#f6f9fc'; c.fillRect(0, 0, V.W, V.H);
+      c.globalAlpha = sk * 0.6 * fade; c.fillStyle = S.pattern(c, 'frost'); c.fillRect(0, 0, V.W, V.H);
+      c.restore();
+      /* 手前のふちに、もこもこ */
+      c.save(); c.globalAlpha = Math.min(1, sk * 1.4) * fade; c.fillStyle = '#f7fafd';
+      var a = [0, 0, 0], n = 18;
+      c.beginPath();
+      for (var k = 0; k <= n; k++) {
+        var xx = bx0 + (bx1 - bx0) * k / n; cam.p(xx, B.y1, B.z0, a);
+        var rr2 = (0.03 + 0.03 * sk) * cam.f / a[2] * (0.8 + 0.4 * Math.abs(Math.sin(k * 2.3)));
+        c.moveTo(a[0] + rr2, a[1]); c.arc(a[0], a[1], rr2, 0, U.TAU);
+      }
+      for (k = 0; k <= 10; k++) {
+        var zz = B.z0 + (B.z1 - B.z0) * k / 10; cam.p(bx0, B.y1, zz, a);
+        var rr3 = (0.025 + 0.03 * sk) * cam.f / a[2] * (0.8 + 0.4 * Math.abs(Math.sin(k * 1.7)));
+        c.moveTo(a[0] + rr3, a[1]); c.arc(a[0], a[1], rr3, 0, U.TAU);
+      }
+      c.fill();
+      c.restore();
+    }
+    /* シロップ：上の面のしみと、前の面をたれる線 */
+    if (G.stains.length) {
+      M.drawStains(c, G, B.y1 + (G.snowCap > 0.1 ? 0.02 : 0), off);
+      c.save(); c.globalCompositeOperation = 'multiply'; c.lineCap = 'round';
+      var pa = [0, 0, 0], pb = [0, 0, 0];
+      for (k = 0; k < G.stains.length; k++) {
+        var st = G.stains[k];
+        if (st.drip < 0) continue;
+        var len = Math.min(B.y1 - B.y0 - 0.05, (0.08 + st.drip * 0.3) * U.sstep(0.3, 4, st.t));
+        if (len < 0.01) continue;
+        var dx = U.clamp(st.x, B.x0 + 0.03, B.x1 - 0.03) + off;
+        cam.p(dx, B.y1, B.z0 - 0.002, pa); cam.p(dx, B.y1 - len, B.z0 - 0.002, pb);
+        c.strokeStyle = U.css(U.mix3([1, 1, 1], st.c, 0.75)); c.lineWidth = Math.max(2, 0.025 * cam.f / pa[2]);
+        c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
+        c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(pb[0], pb[1], c.lineWidth * 0.8, 0, U.TAU); c.fill();
+      }
+      c.restore();
+    }
+    drawCracks(c, G, off);
     /* しずく：明るい点と、通ったあとの細いすじ */
-    var pa = [0, 0, 0], pb = [0, 0, 0];
-    for (var si = 0; si < sweat.length; si++) {
+    pa = [0, 0, 0]; pb = [0, 0, 0];
+    if (!off) for (var si = 0; si < sweat.length; si++) {
       var sw = sweat[si], kk = Math.min(sw.v, 0.3);
-      /* ぬれたすじ：上ほどうすく、少しくねる */
       sweatPos(sw, kk, pb); sweatPos(sw, 0, pa);
       var gr = c.createLinearGradient(pb[0], pb[1], pa[0], pa[1]);
       gr.addColorStop(0, 'rgba(225,242,252,0)'); gr.addColorStop(1, 'rgba(225,242,252,0.16)');
       c.strokeStyle = gr; c.lineWidth = 2.2; c.lineCap = 'round';
       c.beginPath();
-      for (var sk = 0; sk <= 6; sk++) { sweatPos(sw, kk * (1 - sk / 6), pb); if (sk) c.lineTo(pb[0], pb[1]); else c.moveTo(pb[0], pb[1]); }
+      for (var sk2 = 0; sk2 <= 6; sk2++) { sweatPos(sw, kk * (1 - sk2 / 6), pb); if (sk2) c.lineTo(pb[0], pb[1]); else c.moveTo(pb[0], pb[1]); }
       c.stroke();
-      /* しずく：うすい水の玉と、小さな光 */
       c.fillStyle = 'rgba(205,228,242,0.3)';
       c.beginPath(); c.ellipse(pa[0], pa[1] + 0.6, 2.3, 3, 0, 0, U.TAU); c.fill();
       c.fillStyle = 'rgba(250,253,255,0.8)';
@@ -325,13 +546,12 @@
     c.lineJoin = 'round';
     c.globalCompositeOperation = 'lighter';
     c.strokeStyle = U.rgba(235, 248, 255, 0.35 + 0.25 * sun); c.lineWidth = 1.3;
-    V.path(c, [[B.x0, B.y1, B.z1], [B.x0, B.y1, B.z0], [B.x1, B.y1, B.z0]], false); c.stroke();
-    V.path(c, [[B.x0, B.y1, B.z0], [B.x0, B.y0, B.z0]], false); c.stroke();
+    V.path(c, [[bx0, B.y1, B.z1], [bx0, B.y1, B.z0], [bx1, B.y1, B.z0]], false); c.stroke();
+    V.path(c, [[bx0, B.y1, B.z0], [bx0, B.y0, B.z0]], false); c.stroke();
     c.strokeStyle = U.rgba(235, 248, 255, 0.18 + 0.2 * sun); c.lineWidth = 1;
-    V.path(c, [[B.x0, B.y1, B.z1], [B.x1, B.y1, B.z1], [B.x1, B.y1, B.z0]], false); c.stroke();
-    /* ふちのにじむ光 */
+    V.path(c, [[bx0, B.y1, B.z1], [bx1, B.y1, B.z1], [bx1, B.y1, B.z0]], false); c.stroke();
     c.strokeStyle = U.rgba(230, 245, 255, 0.08 + 0.1 * sun); c.lineWidth = 5;
-    V.path(c, [[B.x0, B.y1, B.z1], [B.x0, B.y1, B.z0], [B.x1, B.y1, B.z0]], false); c.stroke();
+    V.path(c, [[bx0, B.y1, B.z1], [bx0, B.y1, B.z0], [bx1, B.y1, B.z0]], false); c.stroke();
     c.restore();
   };
 })(window);

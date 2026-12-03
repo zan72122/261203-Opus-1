@@ -408,6 +408,32 @@
     }
   };
 
+  /* ---------- あふれた水：ふちから前と左の面をつたって落ちる ---------- */
+  P.drawSpill = function (c, G, t) {
+    var k = U.sat(G.spillT || 0);
+    if (k <= 0.01 || G.liftY > 0.05) return;
+    var a = [0, 0, 0], b = [0, 0, 0], i;
+    c.save(); c.lineCap = 'round';
+    for (i = 0; i < 16; i++) {
+      var u = (i + 0.5) / 16, onFront = i < 11;
+      var x = onFront ? SH.x0 + (SH.x1 - SH.x0) * (u * 16 / 11) : SH.x0 - 0.004;
+      var z = onFront ? SH.z0 - 0.004 : SH.z0 + (SH.z1 - SH.z0) * ((i - 11 + 0.5) / 5);
+      var wob = Math.sin(t * 7 + i * 2.3) * 0.006;
+      cam.p(x + wob, RIM, z, a); cam.p(x - wob, 0.01, z - (onFront ? 0.03 : 0), b);
+      var w = (0.018 + 0.012 * Math.sin(i * 3.1)) * pxm(a) * k;
+      c.strokeStyle = U.rgba(190, 225, 245, 0.35 * k); c.lineWidth = Math.max(1.5, w);
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+      c.strokeStyle = U.rgba(255, 255, 255, 0.55 * k); c.lineWidth = Math.max(0.8, w * 0.25);
+      c.setLineDash([5, 11]); c.lineDashOffset = -t * 160 - i * 7;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+      c.setLineDash([]);
+    }
+    /* ふちを越える水の帯 */
+    c.strokeStyle = U.rgba(225, 242, 252, 0.5 * k); c.lineWidth = 3;
+    V.path(c, [[SH.x0 - 0.005, RIM + 0.004, SH.z1], [SH.x0 - 0.005, RIM + 0.004, SH.z0 - 0.005], [SH.x1, RIM + 0.004, SH.z0 - 0.005]], false); c.stroke();
+    c.restore();
+  };
+
   /* ---------- 色水のびんと台車 ---------- */
   var tilt = [0, 0, 0], tiltT = [0, 0, 0];
   function bottlePos(k) { var cp = L.cart; return [cp[0] + (k - 1) * 0.165, 0.45, cp[2]]; }

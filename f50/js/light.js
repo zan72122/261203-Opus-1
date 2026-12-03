@@ -193,12 +193,12 @@
     for (i = glints.length - 1; i >= 0; i--) { glints[i].t += dt; if (glints[i].t > glints[i].life) glints.splice(i, 1); }
     for (i = 0; i < G.ev.length; i++) {
       var ev = G.ev[i];
-      if (ev.type === 'sparkle') { for (var k = 0; k < 7; k++) { var bp = blockPoint(ev.x + (rnd() - 0.5) * 120, ev.y + (rnd() - 0.5) * 90); addGlint(bp, k < 2); } }
-      if (ev.type === 'reveal') { for (k = 0; k < 5; k++) addGlint(blockPoint(), k < 2); }
+      if (ev.type === 'sparkle' && G.blockShown()) { for (var k = 0; k < 7; k++) { var bp = blockPoint(ev.x + (rnd() - 0.5) * 120, ev.y + (rnd() - 0.5) * 90); addGlint(bp, k < 2); } }
+      if (ev.type === 'reveal' && G.blockShown()) { for (k = 0; k < 5; k++) addGlint(blockPoint(), k < 2); }
       if (ev.type === 'frozen') { for (k = 0; k < 6; k++) addGlint([B.x0 + rnd() * (B.x1 - B.x0), B.y1, (rnd() - 0.5) * 0.1], false); }
     }
     /* 余韻：ときどき光の当たるふちがきらっと光る */
-    if (G.reveal > 0.3) {
+    if (G.reveal > 0.3 && G.blockShown() && G.phase !== 'away') {
       nextGlint -= dt;
       if (nextGlint <= 0) { nextGlint = 0.35 + rnd() * 0.9; addGlint(blockPoint(), false); }
     }
@@ -218,7 +218,7 @@
     if (sun < 0.01) return;
     var L0 = G.liftY;
     var showShell = SH.y0 + L0 < 3.2;
-    var blockOn = G.phase === 'release' || G.phase === 'lift' || G.phase === 'after';
+    var blockOn = G.blockShown() && G.phase !== 'away';
     var shellSh = showShell ? boxShadow(SH.x0, SH.y0 + L0, SH.z0, SH.x1, SH.y1 + L0, SH.z1) : null;
     var blockSh = blockOn ? boxShadow(B.x0, B.y0, B.z0, B.x1, B.y1, B.z1) : null;
     /* 背が低い板の影は日だまりから外す */
@@ -286,7 +286,7 @@
     c.save();
     c.globalCompositeOperation = 'lighter';
     /* 透明な氷ができた瞬間、ふわっと光る */
-    if (G.turnAt > 0) {
+    if (G.turnAt > 0 && G.blockShown() && G.phase !== 'away') {
       if (!halo) makeHalo();
       var since = G.t - G.turnAt, pulse = U.sstep(0, 1.2, since) * (0.35 + 0.65 * Math.exp(-Math.max(0, since - 1.2) / 2.5));
       var hc = cam.p(0, (B.y0 + B.y1) * 0.5, 0, [0, 0, 0]), he = cam.p(B.x1, B.y1, 0, [0, 0, 0]);

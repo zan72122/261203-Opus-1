@@ -54,7 +54,7 @@
     /* おもちゃ */
     G.items = [mkItem('duck'), mkItem('flower'), mkItem('ball')];
     G.stamps = [];           /* 棚へとぶスタンプ（見た目） */
-    G.round = 0;
+    G.round = 0; G.spillT = 0;
     newRound(true);
   };
   function mkItem(kind) { return { kind: kind, st: 'basket', x: 0, y: 0, z: 0, hop: null, taps: 0, wob: 0, spin: 0, bob: rnd() * 9 }; }
@@ -133,6 +133,7 @@
     if (lock) {
       /* 凍った上に注いだ水は、上を流れてあふれる */
       G.pourOnIce += dl;
+      G.spillT = Math.max(G.spillT, 0.8);
       addPuddle('main', dl * AREA * 26);
       G.overflowed += dl;
       return;
@@ -143,6 +144,7 @@
       var ex = G.level - (RIM - 0.008);
       G.level = RIM - 0.008;
       addPuddle('main', ex * AREA * 26);
+      G.spillT = Math.max(G.spillT, 0.9);
       if (G.overflowed <= 0) emit('overflow');
       G.overflowed += ex;
     }
@@ -505,7 +507,7 @@
     if (m === 'thin' && !G.shattered) {
       G.thinTaps++;
       G.cracks.push({ x: x, y: y, s: rnd() * 9 });
-      if (G.thinTaps >= 3) { G.shattered = true; emit('shatter', x, y); stamp('shatter', 2); }
+      if (G.thinTaps >= 3) { G.shattered = true; G.shatterAt = G.t; emit('shatter', x, y); stamp('shatter', 2); }
       else emit('crack', x, y, { soft: true });
       return;
     }
@@ -558,6 +560,7 @@
     for (i = G.rings.length - 1; i >= 0; i--) { G.rings[i].t += dt; if (G.rings[i].t > 1.1) G.rings.splice(i, 1); }
     for (i = G.stamps.length - 1; i >= 0; i--) { G.stamps[i].t += dt; if (G.stamps[i].t > 3.2) G.stamps.splice(i, 1); }
     G.boost *= Math.exp(-0.42 * dt);
+    G.spillT = Math.max(0, G.spillT - dt);
 
     /* 長押し */
     var pour = 0, drain = 0, coolHold = 0;
