@@ -38,7 +38,25 @@
       var x3 = -0.6 * z3 - 1 + r() * (1.65 * z3 + 2);
       add(x3, z3, 0.3 + r() * 0.35, 5 + ((r() * 3) | 0), r() < 0.07 ? 2 : 1);
     }
-    c.sort(function (a, b) { return b.z - a.z; });
+    /* 横の手前（カメラが左右を向いた時に見える） */
+    n = 420;
+    for (i = 0; i < n; i++) {
+      var az = (r() < 0.5 ? -1 : 1) * (28 + r() * 46) * Math.PI / 180, dd = 10 + Math.pow(r(), 0.8) * 10;
+      var x4 = Math.sin(az) * dd, z4 = Math.cos(az) * dd;
+      if (az > 0 && az < 37 * Math.PI / 180) continue;
+      add(x4, z4, 0.24 + r() * 0.3, 4 + ((r() * 3) | 0), r() < 0.06 ? 2 : 1);
+    }
+    /* 池・マット・小屋・物の置き場には生やさない */
+    var Wd = HL.world;
+    c = c.filter(function (k) {
+      if (!Wd) return true;
+      if (Wd.inPond(k.x, k.z, 1.0) || Wd.onMat(k.x, k.z, 0.6) || Wd.inHouse(k.x, k.z, 1.6)) return false;
+      if (Math.hypot(k.x - Wd.BUCKET_HOME.x, k.z - Wd.BUCKET_HOME.z) < 1.2) return false;
+      if (Wd.hillH(k.x, k.z) > 0) return false;
+      return true;
+    });
+    for (i = 0; i < c.length; i++) c[i].d = Math.hypot(c[i].x, c[i].z);
+    c.sort(function (a, b) { return b.d - a.d; });
     this.clumps = c;
     /* 草の1本1本（決まった形） */
     this.blades = [];
@@ -77,7 +95,7 @@
   /* side: 'back' はヘリより奥、'front' は手前 */
   gr.draw = function (ctx, w, side) {
     var e = HL.sky.env, t = HL.time, cl = this.clumps, W = V.W, H = V.H;
-    var hx = w.x, hz = w.z, wash = w.wash, R = w.R, breeze = w.breeze;
+    var hx = w.x, hz = w.z, hd = w.d === undefined ? Math.hypot(w.x, w.z) : w.d, wash = w.wash, R = w.R, breeze = w.breeze, gust = w.gust || 0;
     for (var c = 0; c < NC; c++) { HL.land.lit(BASE[c], 20, COLS[c]); CS[c] = U.rgb(COLS[c]); }
     var rs = this.rustles;
     /* 色ごとに1本の道にまとめて描く（近い草は太く） */
@@ -87,7 +105,7 @@
       var any = false;
       for (var i = 0; i < cl.length; i++) {
         var k = cl[i];
-        if ((side === 'back') !== (k.z > hz)) continue;
+        if ((side === 'back') !== (k.d > hd)) continue;
         if (pass === 0) {
           /* 1つのかたまりの傾き：そよ風 ＋ ローターの風 ＋ さわった所 */
           cam.proj(k.x, 0, k.z, P);
@@ -96,6 +114,8 @@
           if (!k.vis) continue;
           var lean = breeze * (0.18 + 0.1 * Math.sin(t * 1.3 + k.x * 0.35 + k.z * 0.21)) + 0.05 * breeze * Math.sin(t * 2.6 + k.ph);
           var flat = 0;
+          /* 突風：左から右へ波が走る */
+          if (gust > 0.01) lean += gust * (0.55 + 0.45 * Math.sin(k.x * 0.25 + k.z * 0.08 - t * 7)) * 1.1 + gust * 0.25 * Math.sin(t * 15 + k.ph);
           if (wash > 0.003) {
             var dx = k.x - hx, dz = k.z - hz, d = Math.sqrt(dx * dx + dz * dz) + 0.01;
             var wv = wash * gr.washAt(d, R);
@@ -146,7 +166,7 @@
       ctx.beginPath();
       for (i = 0; i < cl.length; i++) {
         k = cl[i];
-        if (!k.vis || k.kind !== 1 || k.z > hz) continue;
+        if (!k.vis || k.kind !== 1 || k.d > hd) continue;
         for (b = 0; b < k.bl.length; b++) {
           B = k.bl[b]; if (!B.head) continue;
           L = B.h * k.s * (1 - k.flat); a = k.lean + B.l0 * (1 - Math.min(1, Math.abs(k.lean)));
@@ -160,7 +180,7 @@
       /* 小さな花 */
       for (i = 0; i < cl.length; i++) {
         k = cl[i];
-        if (!k.vis || !k.flower || k.z > hz) continue;
+        if (!k.vis || !k.flower || k.d > hd) continue;
         L = k.h * 0.8 * k.s * (1 - k.flat); a = k.lean;
         var fx = k.sx + Math.sin(a) * L, fy = k.sy - Math.cos(a) * L, fr = Math.max(1.5, 0.035 * k.s);
         ctx.fillStyle = U.rgb(HL.land.lit(k.flower, 20));

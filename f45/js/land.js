@@ -349,6 +349,7 @@
     drawSpecks(ctx); if (pf) pf('specks');
     drawApron(ctx); if (pf) pf('apron');
     drawPad(ctx); if (pf) pf('pad');
+    if (HL.world && HL.world.drawStatic) HL.world.drawStatic(ctx);
   };
 
   /* ---------- ライトの光（夕方から） ---------- */
