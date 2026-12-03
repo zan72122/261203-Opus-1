@@ -3,7 +3,7 @@
 (function (g) {
   'use strict';
   var OB = g.OB, U = OB.U, V = OB.view, L = OB.layout, cam = OB.cam;
-  var SKY = OB.sky = { meteors: [] };
+  var SKY = OB.sky = { meteors: [], dawn: 0, boost: 0, phase: 0.2 };
   var hex = U.hex;
 
   /* ---------- 色のキーフレーム ---------- */
@@ -27,8 +27,8 @@
       low: U.keyed(KL, S, true), hor: U.keyed(KH, S, true),
       glow: U.keyed(KG, S, true), glowI: U.keyed(KGI, S), belt: U.keyed(KBELT, S),
       stars: U.sstep(0.28, 0.95, S),
-      sunE: 1.6 - S * 15,           /* 太陽の仰角（度） */
-      sunAz: 52                      /* 太陽の方位（見ている向きから右へ、度） */
+      sunE: 4.2 - S * 20,           /* 太陽の仰角（度） */
+      sunAz: SKY.dawn > 0.5 ? -52 : 52   /* 太陽の方位（見ている向きから右へ、度）。夜明けは左から */
     };
     p.stops = [p.hor, p.low, p.mid, p.up, p.zen];
     return p;
@@ -68,11 +68,13 @@
   SKY.resize = function () {
     var W = V.W, H = V.H;
     SKY.kpx = Math.max(H, W * 0.75) * 1.05;
-    SKY.sunX = W * (L.land ? 0.875 : 0.84);
+    SKY.sunX = W * (L.land ? 0.9 : 0.86);
     makeStars();
     makeMilkyWay();
     makeClouds();
   };
+  /* 太陽のある側（夕方は右、夜明けは左） */
+  SKY.glowX = function () { return SKY.dawn > 0.5 ? V.W * 0.1 : SKY.sunX; };
   SKY.elevY = function (eDeg) { return L.horizon - Math.tan(eDeg * U.D2R) * SKY.kpx; };
   SKY.yElev = function (y) { return Math.atan((L.horizon - y) / SKY.kpx) / U.D2R; };
 
@@ -237,7 +239,7 @@
     ctx.fillStyle = gr;
     ctx.fillRect(-W, top, W * 3, bot - top);
     /* 太陽のほうの光 */
-    var sx = SKY.sunX, sy = SKY.elevY(Math.max(p.sunE, -3));
+    var sx = SKY.glowX(), sy = SKY.elevY(Math.max(p.sunE, -3));
     if (p.glowI > 0.01) {
       var R = Math.max(W, H) * 0.9;
       var rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R);
@@ -253,8 +255,9 @@
     /* 反対側（左）：地球の影の青い帯と、その上のもも色の帯（ビーナスの帯） */
     if (p.belt > 0.01) {
       var hh = SKY.elevY(0) - SKY.elevY(16);
-      band(ctx, -W * 0.08, SKY.elevY(8.5), W * 1.05, hh * 0.55, '238,150,170', 0.3 * p.belt);
-      band(ctx, -W * 0.08, SKY.elevY(0.5), W * 0.95, hh * 0.28, '72,82,138', 0.32 * p.belt);
+      var bx = SKY.dawn > 0.5 ? W * 1.08 : -W * 0.08;
+      band(ctx, bx, SKY.elevY(8.5), W * 1.05, hh * 0.55, '238,150,170', 0.3 * p.belt);
+      band(ctx, bx, SKY.elevY(0.5), W * 0.95, hh * 0.28, '72,82,138', 0.32 * p.belt);
     }
   };
   function band(ctx, cx, cy, rx, ry, rgb, a) {
@@ -269,9 +272,9 @@
 
   /* 太陽：地平線の近くでは少しつぶれて見える */
   SKY.drawSun = function (ctx, p) {
-    if (p.sunE < -1.2) return;
+    if (p.sunE < -1.2 || SKY.dawn > 0.5) return;
     cam.layer(ctx, 0);
-    var sx = SKY.sunX, sy = SKY.elevY(p.sunE), r = 0.36 * U.D2R * SKY.kpx;
+    var q = SKY.sunPos(p), sx = q.x, sy = q.y, r = q.r;
     var hg = ctx.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 7);
     hg.addColorStop(0, 'rgba(255,236,190,0.8)'); hg.addColorStop(0.3, 'rgba(255,200,130,0.25)'); hg.addColorStop(1, 'rgba(255,170,110,0)');
     ctx.fillStyle = hg; ctx.fillRect(sx - r * 7, sy - r * 7, r * 14, r * 14);
@@ -280,6 +283,15 @@
     ctx.fillStyle = dg;
     ctx.beginPath(); ctx.ellipse(sx, sy, r, r * 0.9, 0, 0, U.TAU); ctx.fill();
   };
+
+  /* 太陽・月の位置（層0の座標）。子どもがさわりやすいように、本物より少し大きく描く */
+  SKY.sunPos = function (p) { return { x: SKY.sunX, y: SKY.elevY(p.sunE), r: 0.36 * U.D2R * SKY.kpx * 2 }; };
+  SKY.sunUp = function (p) { return p.sunE > -0.5 && SKY.dawn < 0.5; };
+  SKY.moonPos = function (p) {
+    var e = 26 - 10 * p.S;
+    return { x: V.W * (L.land ? 0.3 : 0.24), y: SKY.elevY(e), r: Math.max(9, 0.27 * U.D2R * SKY.kpx * 3), e: e };
+  };
+  SKY.brightStars = function () { return stars; };
 
   SKY.drawClouds = function (ctx, p, t) {
     var S = p.S, a = U.keyed(KCA, S);
@@ -290,7 +302,7 @@
       var c = clouds[i];
       if (c.key !== key) {
         /* 太陽に近い雲ほど、下のふちが明るい */
-        var near = U.sat(1 - Math.abs(c.x - SKY.sunX) / (V.W * 0.8));
+        var near = U.sat(1 - Math.abs(c.x - SKY.glowX()) / (V.W * 0.8));
         var rimc = U.mix3(U.keyed(KCB, S, true), U.keyed(KCR, S, true), 0.55 + 0.45 * near);
         tint(c.base, c.tb, U.css(U.keyed(KCB, S, true)));
         tint(c.rim, c.tr, U.css(rimc));
@@ -304,34 +316,55 @@
     ctx.globalAlpha = 1;
   };
 
-  /* 細い三日月（地球照で暗いところもうっすら見える） */
+  /* 月：夜ごとに形がかわる（三日月 → 半月 → 満月）。細いときは地球照で暗いところもうっすら見える */
   SKY.drawMoon = function (ctx, p) {
-    var S = p.S, e = 9.5 - S * 13;
-    if (e < -1.5) return;
+    var S = p.S, q = SKY.moonPos(p);
+    if (q.e < -1.5) return;
     cam.layer(ctx, 0.01);
-    var x = SKY.sunX - V.W * (L.land ? 0.19 : 0.24), y = SKY.elevY(e), r = Math.max(5, 0.27 * U.D2R * SKY.kpx * 1.5);
+    var x = q.x, y = q.y, r = q.r, ph = SKY.phase;
     var vis = U.sstep(0.02, 0.2, S) * 0.9 + 0.1;
-    /* 月のまわりのうすい光 */
-    var hg = ctx.createRadialGradient(x, y, r, x, y, r * 6);
-    hg.addColorStop(0, 'rgba(255,240,210,' + (0.14 * vis).toFixed(3) + ')'); hg.addColorStop(1, 'rgba(255,240,210,0)');
-    ctx.fillStyle = hg; ctx.fillRect(x - r * 6, y - r * 6, r * 12, r * 12);
-    /* 地球照 */
-    ctx.fillStyle = 'rgba(120,130,150,' + (0.22 * U.sstep(0.15, 0.6, S)).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.fill();
-    /* 光っている細い部分：太陽のほう（右下）が明るい */
+    /* 月のまわりのうすい光（満ちているほど広い） */
+    var hr = r * (6 + 4 * ph);
+    var hg = ctx.createRadialGradient(x, y, r, x, y, hr);
+    hg.addColorStop(0, 'rgba(255,240,210,' + ((0.12 + 0.14 * ph) * vis).toFixed(3) + ')'); hg.addColorStop(1, 'rgba(255,240,210,0)');
+    ctx.fillStyle = hg; ctx.fillRect(x - hr, y - hr, hr * 2, hr * 2);
+    /* 地球照（細いときだけ） */
+    if (ph < 0.45) {
+      ctx.fillStyle = 'rgba(120,130,150,' + (0.22 * U.sstep(0.15, 0.6, S) * (1 - ph * 2)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.fill();
+    }
+    /* 光っている部分：太陽のほう（右下）が明るい */
     var ang = Math.atan2(SKY.elevY(p.sunE) - y, SKY.sunX - x);
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-    ctx.beginPath();
-    ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-    ctx.ellipse(0, 0, r * 0.62, r, 0, Math.PI / 2, -Math.PI / 2, true);
-    ctx.closePath();
+    SKY.litPath(ctx, r, ph);
     ctx.fillStyle = 'rgba(255,246,222,' + (0.55 + 0.45 * vis).toFixed(3) + ')';
     ctx.fill();
+    /* 満月に近いときは、うさぎの模様（海）がうっすら */
+    if (ph > 0.7) {
+      ctx.rotate(-ang);
+      ctx.fillStyle = 'rgba(150,140,125,' + (0.35 * vis * U.sstep(0.7, 0.95, ph)).toFixed(3) + ')';
+      for (var i = 0; i < MARIA.length; i++) { var m = MARIA[i]; ctx.beginPath(); ctx.ellipse(m[0] * r, m[1] * r, m[2] * r, m[3] * r, m[4], 0, U.TAU); ctx.fill(); }
+    }
     ctx.restore();
   };
+  /* 光っている形（右がわが光る）。ph：0=新月、0.5=半月、1=満月 */
+  SKY.litPath = function (ctx, r, ph) {
+    ctx.beginPath();
+    if (ph >= 0.98) { ctx.arc(0, 0, r, 0, U.TAU); return; }
+    ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+    var rx = r * Math.abs(1 - 2 * ph);
+    if (ph < 0.5) ctx.ellipse(0, 0, Math.max(0.01, rx), r, 0, Math.PI / 2, -Math.PI / 2, true);
+    else ctx.ellipse(0, 0, Math.max(0.01, rx), r, 0, Math.PI / 2, Math.PI * 1.5, false);
+    ctx.closePath();
+  };
+  /* 月の海（うさぎのもちつきに見える形）：[x, y, rx, ry, 回転]（月の半径=1） */
+  var MARIA = SKY.MARIA = [
+    [-0.32, -0.38, 0.2, 0.13, 0.5], [-0.12, -0.5, 0.1, 0.16, -0.3], [0.05, -0.18, 0.24, 0.17, 0.2],
+    [-0.38, 0.02, 0.16, 0.2, 0.1], [0.3, -0.02, 0.16, 0.13, -0.4], [0.12, 0.28, 0.2, 0.12, 0.3], [-0.18, 0.38, 0.12, 0.09, 0]
+  ];
 
   SKY.drawMilkyWay = function (ctx, p) {
-    var a = U.sstep(0.6, 1, p.S) * 0.24;
+    var a = U.sstep(0.6, 1, p.S) * 0.24 * (1 + 0.6 * SKY.boost);
     if (a < 0.01) return;
     cam.layer(ctx, 0);
     ctx.globalAlpha = a; ctx.globalCompositeOperation = 'lighter';
@@ -344,9 +377,10 @@
     var vis = p.stars;
     if (vis < 0.01) return;
     cam.layer(ctx, 0);
-    ctx.globalAlpha = U.sstep(0.35, 1, vis);
+    ctx.globalAlpha = U.sat(U.sstep(0.35, 1, vis) * (1 + 0.5 * SKY.boost));
     ctx.drawImage(faintCv, 0, SKY.faintTop, V.W, faintCv.height / SKY.faintQ);
-    var lim = 0.6 + 4.2 * vis;   /* だんだん暗い星まで見えてくる */
+    if (SKY.boost > 0.01) { ctx.globalAlpha = 0.5 * SKY.boost * vis; ctx.drawImage(faintCv, 0.5, SKY.faintTop + 0.5, V.W, faintCv.height / SKY.faintQ); }
+    var lim = 0.6 + 4.2 * vis + 0.8 * SKY.boost;   /* だんだん暗い星まで見えてくる（ランプを消すともっと） */
     for (var i = 0; i < stars.length; i++) {
       var s = stars[i];
       if (s.m > lim) break;

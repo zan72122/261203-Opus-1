@@ -97,9 +97,9 @@
   A.phase = function (p) {
     phase = p;
     if (!ok()) return;
-    if (p === 'eye') reveal();
     if (p === 'after') nextOwl = 9 + Math.random() * 6;
   };
+  A.reveal = function () { if (ok()) reveal(); };
 
   /* スズムシのような「リーン」 */
   function cricket(p, vol) {
@@ -176,6 +176,120 @@
     shimmer.gain.setTargetAtTime(0.02 * v, now, 0.03);
     shimF.frequency.setTargetAtTime(4200 + 2500 * v, now, 0.05);
   };
+  /* ---------- 操作の結果の音（どれも小さく、やわらかく） ---------- */
+  function tone(type, f0, f1, t0, dur, vol, p, q) {
+    var c = A.ctx, o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t0); if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * (q || 0.6));
+    var gn = c.createGain(); env(gn, t0, Math.min(0.02, dur * 0.2), vol, dur);
+    o.connect(gn); (p ? pan(gn, p) : gn).connect(master); o.start(t0); o.stop(t0 + dur + 0.1);
+    return o;
+  }
+  function noise(t0, dur, vol, type, f, Q, f1) {
+    var c = A.ctx, s = src(false), fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = Q || 1;
+    if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    var gn = c.createGain(); env(gn, t0, Math.min(0.05, dur * 0.3), vol, dur);
+    s.connect(fl); fl.connect(gn); gn.connect(master); s.start(t0, Math.random()); s.stop(t0 + dur + 0.1);
+  }
+  function now() { return A.ctx.currentTime + 0.01; }
+  /* 筒がシャッターにぶつかる：やわらかい「コツン」と、ばねの「ぼよん」 */
+  A.bonk = function (v) {
+    if (!ok()) return; var t0 = now(); v = v || 1;
+    tone('sine', 190, 110, t0, 0.25, 0.09 * v);
+    noise(t0, 0.08, 0.05 * v, 'lowpass', 900);
+    var o = tone('sine', 330, 300, t0 + 0.05, 0.6, 0.018 * v);
+    var lfo = A.ctx.createOscillator(), lg = A.ctx.createGain(); lfo.frequency.value = 9; lg.gain.value = 22;
+    lfo.connect(lg); lg.connect(o.frequency); lfo.start(t0); lfo.stop(t0 + 0.8);
+  };
+  A.pop = function () { if (!ok()) return; var t0 = now(); tone('sine', 520, 980, t0, 0.18, 0.05); };
+  A.tink = function (v) { if (!ok()) return; var t0 = now(); tone('sine', 2600 + Math.random() * 400, 0, t0, 0.12, 0.025 * Math.max(0.2, v)); };
+  A.boltHome = function () {
+    if (!ok()) return; var t0 = now();
+    tone('sine', 480, 1250, t0, 0.3, 0.04, 0, 0.9); tone('triangle', 1600, 0, t0 + 0.68, 0.06, 0.03);
+  };
+  /* モーターが熱くなって止まる：「プシュー」 */
+  A.steam = function (v) {
+    if (!ok()) return; var t0 = now(); v = v || 1;
+    noise(t0, 1.1 * v, 0.05 * v, 'bandpass', 5200, 0.8, 2600);
+    tone('sine', 140, 70, t0, 0.5, 0.04 * v);
+  };
+  A.knock = function (v) { if (!ok()) return; var t0 = now(); v = v || 1; tone('sine', 430, 380, t0, 0.14, 0.06 * v); noise(t0, 0.04, 0.03 * v, 'bandpass', 1200, 2); };
+  A.restart = function () {
+    if (!ok()) return; var t0 = now();
+    tone('triangle', 1400, 0, t0, 0.05, 0.03); tone('sawtooth', 50, 95, t0 + 0.08, 0.6, 0.02, 0, 0.9); tone('sine', 523, 0, t0 + 0.5, 0.3, 0.03); tone('sine', 784, 0, t0 + 0.62, 0.4, 0.03);
+  };
+  /* まぶしい：高い音がきらきら、ゆっくりふくらむ（こわくない） */
+  A.glare = function () {
+    if (!ok()) return; var t0 = now();
+    [2093, 2637, 3136, 3951].forEach(function (f, i) {
+      var c = A.ctx, o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t0); gn.gain.linearRampToValueAtTime(0.012 / (1 + i * 0.4), t0 + 0.5 + i * 0.1);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.4);
+      o.connect(gn); pan(gn, (i - 1.5) * 0.3).connect(master); o.start(t0); o.stop(t0 + 2.5);
+    });
+  };
+  A.filter = function () { if (!ok()) return; var t0 = now(); noise(t0, 0.35, 0.04, 'bandpass', 1800, 1, 600); tone('sine', 330, 0, t0 + 0.25, 0.9, 0.03); tone('sine', 495, 0, t0 + 0.35, 0.9, 0.022); };
+  var lastFocus = 0;
+  A.focus = function (v) {
+    if (!ok()) return; var c = A.ctx; if (c.currentTime - lastFocus < 0.07) return; lastFocus = c.currentTime;
+    var t0 = now(); noise(t0, 0.03, 0.025 * Math.min(1, v), 'bandpass', 3200 + Math.random() * 600, 6);
+  };
+  A.snap = function () { if (!ok()) return; var t0 = now(); tone('triangle', 2400, 0, t0, 0.05, 0.03); };
+  /* 結果の質：大成功（きらきらの和音）・ふつう（2つの音）・いまいち（ぽわん） */
+  A.great = function () {
+    if (!ok()) return; var t0 = now();
+    [1047, 1319, 1568, 2093, 2637].forEach(function (f, i) { tone('sine', f, 0, t0 + i * 0.09, 1.3, 0.026, (i - 2) * 0.25); });
+    [523, 659, 784].forEach(function (f) { tone('triangle', f, 0, t0 + 0.1, 2.2, 0.012); });
+  };
+  A.good = function () { if (!ok()) return; var t0 = now(); tone('sine', 784, 0, t0, 0.9, 0.03); tone('sine', 1047, 0, t0 + 0.14, 1.1, 0.026); };
+  A.meh = function () {
+    if (!ok()) return; var t0 = now();
+    var o = tone('sine', 360, 270, t0, 0.8, 0.035, 0, 0.9);
+    var lfo = A.ctx.createOscillator(), lg = A.ctx.createGain(); lfo.frequency.value = 5; lg.gain.value = 9;
+    lfo.connect(lg); lg.connect(o.frequency); lfo.start(t0); lfo.stop(t0 + 0.9);
+  };
+  /* 生きものたち */
+  A.chirp = function (p) {
+    if (!ok()) return; var t0 = now(), n = 2 + Math.floor(Math.random() * 3);
+    for (var i = 0; i < n; i++) tone('sine', 3200 + Math.random() * 800, 4600 + Math.random() * 600, t0 + i * 0.11, 0.07, 0.022, p || 0, 0.8);
+  };
+  A.hoot = function (p) { if (ok()) owl(p || 0); };
+  A.cricket = function (v) { if (ok()) cricket(Math.random() * 0.6 - 0.3, v || 3); };
+  A.flutter = function () { if (!ok()) return; var t0 = now(); for (var i = 0; i < 4; i++) noise(t0 + i * 0.07, 0.05, 0.02, 'bandpass', 900, 1.5); };
+  A.drop = function () { if (!ok()) return; var t0 = now(); tone('sine', 1300, 420, t0, 0.16, 0.045, 0, 0.7); };
+  A.patter = function () { if (!ok()) return; var t0 = now(); for (var i = 0; i < 6; i++) tick(0.5, 3000 + Math.random() * 1500); };
+  A.boing = function () { if (!ok()) return; var t0 = now(); tone('sine', 380, 900, t0, 0.32, 0.04, 0, 0.9); };
+  A.meow = function () {
+    if (!ok()) return; var c = A.ctx, t0 = now();
+    var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t0); o.frequency.linearRampToValueAtTime(700, t0 + 0.15); o.frequency.linearRampToValueAtTime(480, t0 + 0.45);
+    var f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(800, t0); f.frequency.linearRampToValueAtTime(1300, t0 + 0.15); f.frequency.linearRampToValueAtTime(700, t0 + 0.45);
+    var gn = c.createGain(); env(gn, t0, 0.05, 0.03, 0.45);
+    o.connect(f); f.connect(gn); gn.connect(master); o.start(t0); o.stop(t0 + 0.6);
+  };
+  A.swirl = function () {
+    if (!ok()) return; var c = A.ctx, t0 = now();
+    var o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(500, t0);
+    for (var i = 1; i <= 6; i++) o.frequency.linearRampToValueAtTime(i % 2 ? 900 : 520, t0 + i * 0.18);
+    var gn = c.createGain(); env(gn, t0, 0.05, 0.03, 1.1);
+    o.connect(gn); gn.connect(master); o.start(t0); o.stop(t0 + 1.2);
+  };
+  A.puff = function () { if (!ok()) return; var t0 = now(); noise(t0, 0.5, 0.03, 'bandpass', 1500, 0.8, 700); };
+  A.meteor = function () { if (!ok()) return; var t0 = now(); tone('sine', 2637, 1568, t0, 0.7, 0.025, 0.3, 0.9); A.twinkle(); };
+  /* 夜明け：鳥のさえずりと、あたたかい和音 */
+  A.dawn = function () {
+    if (!ok()) return; var t0 = now();
+    [262, 330, 392, 523].forEach(function (f, i) {
+      var c = A.ctx, o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t0); gn.gain.linearRampToValueAtTime(0.016, t0 + 2.5 + i * 0.3);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 9);
+      o.connect(gn); pan(gn, (i - 1.5) * 0.3).connect(master); o.start(t0); o.stop(t0 + 9.2);
+    });
+    for (var k = 0; k < 6; k++) (function (k) { g.setTimeout(function () { A.chirp(Math.random() * 1.2 - 0.6); }, 1500 + k * 1100 + Math.random() * 500); })(k);
+  };
+  A.lullaby = function () {
+    if (!ok()) return; var t0 = now();
+    [659, 587, 523, 392, 523].forEach(function (f, i) { tone('sine', f, 0, t0 + i * 0.45, 1.2, 0.024); });
+  };
+
   /* フクロウ「ホー、ホッホー」 */
   function owl(p) {
     var c = A.ctx, t0 = c.currentTime + 0.05;
