@@ -19,7 +19,7 @@
     flow: 1,         /* 時間の流れ（逆まわりのとき −1 へ） */
     wt: 0,           /* 雲・鳥・人の時計（逆まわりで戻る） */
     idle: 0, grade: '', lightsOff: false, sweetT: 0, zone: 0, rewound: 0, nMax: 0,
-    lastTop: -9, revT: [], grace: 0
+    lastTop: -9, revT: [], grace: 0, waveT: -9
   };
   const AUTO_START = 6.5;      /* さわらなくても回り出す */
   const OMEGA = U.TAU / 110;   /* ひとまわり 110 秒（ふつうの速さ） */
@@ -358,7 +358,7 @@
     if (G.hold) { A.tap(1 - y / V.H); return; }
     G.boost = Math.min(10, G.boost + 0.85);
     if (G.phase === 'turn') A.tap(1 - y / V.H);
-    else if (!G.lightsOff) { WH.wave(G.t); A.wave(); }
+    else if (!G.lightsOff && G.t - G.waveT > 0.3) { G.waveT = G.t; WH.wave(G.t); A.wave(); }
     else A.tap(1 - y / V.H);
   }
   function hubTap(x, y) {

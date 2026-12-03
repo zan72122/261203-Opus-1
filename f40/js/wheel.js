@@ -658,7 +658,10 @@
   WH.draw = function (ctx, gctx, gs, S, t, skyP, lightsK) {
     WH.ctx = ctx; WH.time = t;
     const glowK = U.clamp(lightsK, 0, 1);
-    L = lighting(S, glowK);
+    /* 照り返しは、ついている明かりの分だけ（寝ぼけた区画・消灯のときは暗く） */
+    const Ls0 = WH.lights;
+    const darkF = Ls0.dark ? Ls0.dark.filter((d) => d).length / 8 : 0;
+    L = lighting(S, glowK * (0.15 + 0.85 * Ls0.offK) * (1 - 0.7 * darkF));
     simple = S > 0.86;
     if (Math.abs(S - sprS) > 0.012 || sprG !== Math.max(6, Math.ceil(cam.f / (CZ - R * 0.5) * V.dpr * 1.05)) || (glowK > 0 && sprS < 0.99 && Math.abs(S - sprS) > 0.004)) buildSprites(S, skyP);
     project();

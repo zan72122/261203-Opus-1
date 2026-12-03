@@ -23,6 +23,8 @@
   function randTarget() {
     const b = skyBox(), bb = WH.bbox;
     let x;
+    /* 縦の画面：観覧車の上の空に余裕があれば、そこをねらう */
+    if (bb.y0 > V.H * 0.1 && Math.random() < 0.6) return { x: U.lerp(V.W * 0.15, V.W * 0.85, Math.random()), y: U.lerp(V.H * 0.05, bb.y0 + V.H * 0.03, Math.random()) };
     if (Math.random() < 0.65 && bb.x0 > V.W * 0.25) x = U.lerp(b.x0, bb.x0 - 30, Math.random());
     else x = U.lerp(b.x0, b.x1, Math.random());
     return { x: x, y: U.lerp(b.y0, b.y1, Math.random()) };
@@ -150,7 +152,20 @@
           ctx.moveTo(b.x + d[i] * sp * e0, b.y + d[i + 1] * sp * e0 + g0);
           ctx.lineTo(b.x + d[i] * sp * e1, b.y + d[i + 1] * sp * e1 + g1);
         }
-        if (any) ctx.stroke();
+        if (any) {
+          ctx.stroke();
+          /* 粒の先の小さな光 */
+          if (a < L * 0.8) {
+            ctx.fillStyle = U.rgb(U.mix(col, [255, 255, 255], 0.6), 0.85 * fade * fl);
+            ctx.beginPath();
+            for (let i = 0; i < d.length; i += 4) {
+              if (d[i + 2] !== pass) continue;
+              const sp = d[i + 3] * b.R;
+              ctx.rect(b.x + d[i] * sp * e1 - 1.2, b.y + d[i + 1] * sp * e1 + g1 - 1.2, 2.4, 2.4);
+            }
+            ctx.fill();
+          }
+        }
       }
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -299,6 +314,8 @@
     return false;
   };
   FX.lostOn = () => balloons.some((b) => b.st === 'up');
+  /* 確認用：飛んでいる風船の位置 */
+  FX._bal = () => { const b = balloons.find((q) => q.st === 'up'); return b ? { x: b.x, y: b.y } : null; };
   function updateBalloons(dt) {
     const Gm = GM();
     for (let i = balloons.length - 1; i >= 0; i--) {
@@ -307,8 +324,8 @@
       if (b.st === 'up') {
         b.y -= (12 + 3 * Math.min(b.t, 4)) * dt; b.x += (b.vx + Math.sin(b.t * 1.3 + b.ph) * 10) * dt;
         if (b.y < -40 || b.x > V.W + 40) {
-          /* 夜なら空の星になる */
-          if (Gm && Gm.S > 0.6) FX.twinkle(U.clamp(b.x, 20, V.W - 20), 24 + Math.random() * 40);
+          /* 空の上まで行った風船は、小さな星になって光る */
+          FX.twinkle(U.clamp(b.x, 20, V.W - 20), 24 + Math.random() * 40);
           balloons.splice(i, 1);
         }
       } else if (b.st === 'back') {
@@ -372,44 +389,45 @@
   let raysT = -99, rainbowT = -99;
   FX.rays = function () { raysT = now(); };
   FX.rainbow = function () { rainbowT = now(); };
+  /* やわらかい絵なので 1/4 の細かさで描いて引きのばす（軽くするため） */
+  const LS = 0.25;
+  let lo = null, lctx = null;
   function drawRaysRainbow(ctx, S) {
     const t = now();
-    const ra = t - raysT;
-    if (ra < 12) {
-      const k = U.sstep(0, 1.5, ra) * (1 - U.sstep(8, 12, ra)) * (1 - U.sstep(0.55, 0.8, S));
-      if (k > 0.01) {
-        const ox = -V.W * 0.12, oy = cam.yh + V.H * 0.02;
-        ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < 9; i++) {
-          const a0 = -0.62 + i * 0.075 + Math.sin(t * 0.25 + i) * 0.012, w = 0.018 + 0.012 * Math.sin(i * 2.3);
-          const len = V.W * 1.25;
-          const gr = ctx.createLinearGradient(ox, oy, ox + Math.cos(a0) * len, oy + Math.sin(a0) * len);
-          gr.addColorStop(0, 'rgba(255,214,150,' + (0.16 * k).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,190,140,0)');
-          ctx.fillStyle = gr;
-          ctx.beginPath(); ctx.moveTo(ox, oy);
-          ctx.lineTo(ox + Math.cos(a0 - w) * len, oy + Math.sin(a0 - w) * len); ctx.lineTo(ox + Math.cos(a0 + w) * len, oy + Math.sin(a0 + w) * len);
-          ctx.closePath(); ctx.fill();
-        }
-        ctx.globalCompositeOperation = 'source-over';
+    const ra = t - raysT, rb = t - rainbowT;
+    const kr = ra < 12 ? U.sstep(0, 1.5, ra) * (1 - U.sstep(8, 12, ra)) * (1 - U.sstep(0.55, 0.8, S)) : 0;
+    const kb = rb < 20 ? U.sstep(0, 2.5, rb) * (1 - U.sstep(15, 20, rb)) : 0;
+    if (kr <= 0.01 && kb <= 0.01) return;
+    const lw = Math.ceil(V.W * LS) + 1, lh = Math.ceil(cam.yh * LS) + 1;
+    if (!lo || lo.width !== lw || lo.height !== lh) { lo = U.canvas(lw, lh); lctx = lo.getContext('2d'); }
+    const c = lctx;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, lw, lh);
+    c.setTransform(LS, 0, 0, LS, 0, 0); c.globalCompositeOperation = 'lighter';
+    if (kr > 0.01) {
+      const ox = -V.W * 0.12, oy = cam.yh + V.H * 0.02;
+      for (let i = 0; i < 9; i++) {
+        const a0 = -0.62 + i * 0.075 + Math.sin(t * 0.25 + i) * 0.012, w = 0.018 + 0.012 * Math.sin(i * 2.3);
+        const len = V.W * 1.25;
+        const gr = c.createLinearGradient(ox, oy, ox + Math.cos(a0) * len, oy + Math.sin(a0) * len);
+        gr.addColorStop(0, 'rgba(255,214,150,' + (0.16 * kr).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,190,140,0)');
+        c.fillStyle = gr;
+        c.beginPath(); c.moveTo(ox, oy);
+        c.lineTo(ox + Math.cos(a0 - w) * len, oy + Math.sin(a0 - w) * len); c.lineTo(ox + Math.cos(a0 + w) * len, oy + Math.sin(a0 + w) * len);
+        c.closePath(); c.fill();
       }
     }
-    const rb = t - rainbowT;
-    if (rb < 20) {
-      const k = U.sstep(0, 2.5, rb) * (1 - U.sstep(15, 20, rb));
-      if (k > 0.01) {
-        const cx = V.W * 0.72, cy = cam.yh + V.H * 0.42, R0 = Math.max(V.H * 0.78, V.W * 0.42), bw = Math.max(4, R0 * 0.014);
-        const RB = [[255, 80, 80], [255, 160, 60], [255, 230, 80], [100, 220, 100], [80, 160, 255], [110, 100, 230], [170, 90, 220]];
-        ctx.save();
-        ctx.beginPath(); ctx.rect(0, 0, V.W, cam.yh); ctx.clip();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.lineWidth = bw * 1.15;
-        for (let i = 0; i < RB.length; i++) {
-          ctx.strokeStyle = U.rgb(RB[i], 0.2 * k);
-          ctx.beginPath(); ctx.arc(cx, cy, R0 - i * bw, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
-        }
-        ctx.restore();
+    if (kb > 0.01) {
+      const cx = V.W * 0.72, cy = cam.yh + V.H * 0.42, R0 = Math.max(V.H * 0.78, V.W * 0.42), bw = Math.max(4, R0 * 0.014);
+      const RB = [[255, 80, 80], [255, 160, 60], [255, 230, 80], [100, 220, 100], [80, 160, 255], [110, 100, 230], [170, 90, 220]];
+      c.lineWidth = bw * 1.15;
+      for (let i = 0; i < RB.length; i++) {
+        c.strokeStyle = U.rgb(RB[i], 0.2 * kb);
+        c.beginPath(); c.arc(cx, cy, R0 - i * bw, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
       }
     }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(lo, 0, 0, lw / LS, lh / LS);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /* ---------- 合図の輪（文字のかわり） ---------- */
