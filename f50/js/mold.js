@@ -367,10 +367,12 @@
   };
 
   /* 凍った氷の色の輪（形 q までの範囲）。block.js からも使う */
-  function drawRings(c, G, t, qMax) {
+  function drawRings(c, G, t, qMax, solid) {
     var bins = G.bins, NB = bins.length, i = 0;
     c.save();
-    c.globalCompositeOperation = 'multiply';
+    /* solid：できた氷の上の面。下の色に重ねず、輪ごとの色をそのまま見せる */
+    c.globalCompositeOperation = solid ? 'source-over' : 'multiply';
+    if (solid) c.globalAlpha = 0.62;
     while (i < NB) {
       var b = bins[i];
       if (!b || i / NB >= qMax) { i++; continue; }

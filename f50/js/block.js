@@ -393,6 +393,7 @@
     if (bins.some(function (b) { return b; })) {
       c.save();
       c.globalCompositeOperation = 'multiply';
+      var layer = 0;
       while (i < NB) {
         var b = bins[i];
         if (!b || i / NB >= qMax) { i++; continue; }
@@ -400,7 +401,9 @@
         while (j < NB && bins[j] && Math.abs(bins[j].c[0] - b.c[0]) + Math.abs(bins[j].c[1] - b.c[1]) + Math.abs(bins[j].c[2] - b.c[2]) < 0.08) j++;
         var sh = M.openShape(i / NB, 0), shB = M.openShape(Math.min(qMax, j / NB) - 1e-3, 0);
         var ix = Math.max(0.02, sh.hx), iz = Math.max(0.02, sh.hz);
-        c.globalAlpha = fade * (0.35 + 0.55 * b.a);
+        /* 内側の層ほどうすく重ねる（外の色に内の色が塗りつぶされないように） */
+        c.globalAlpha = fade * (0.35 + 0.55 * b.a) * (layer ? 0.55 : 1);
+        layer++;
         fillHull(c, hullBox(off - ix, B.y0 + 0.01, -iz, off + ix, B.y1, iz));
         c.fillStyle = U.css(U.mix3([1, 1, 1], b.c, 0.5 + 0.45 * b.a)); c.fill();
         void shB;
@@ -410,7 +413,7 @@
       /* 上の面には、凍った順の輪がはっきり出る */
       c.save(); c.beginPath(); face(c, top); c.clip();
       if (off) c.translate(shift[0], shift[1]);
-      M.setWY(B.y1); M.drawRings(c, G, t, qMax);
+      M.setWY(B.y1); M.drawRings(c, G, t, qMax, true);
       c.restore();
     }
     /* 白いにごり（速く凍らせた・雪がまじった） */
