@@ -122,7 +122,10 @@
       if (r < 0) {
         G.rewound += -r * dt;
         if (G.rewound > 0.12) { stamp('rewind'); }
+        /* 夕日がすっかり戻った：光の筋がさしこむ */
+        if (G.N <= 0.02 && !G.sunBack) { G.sunBack = true; if (FX()) FX().rays(); A.sweet(); }
       } else G.rewound = Math.max(0, G.rewound - dt * 0.004);
+      if (G.N > 0.2) G.sunBack = false;
       if (G.phase === 'turn' && G.N >= N_LIGHTS) lightsOn();
       if (G.phase === 'lights' && t - G.lightsT > 5) G.phase = 'night';
     }
