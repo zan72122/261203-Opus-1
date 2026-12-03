@@ -231,6 +231,55 @@
     clump(W * 0.97, 8, H * 0.26, -0.15);
     if (!L.land) clump(W * 0.5, 3, H * 0.14, 0.05);
   };
+  /* ---------- ほかのモジュールから使う（さわった所の判定） ---------- */
+  LD.trees = function () { return trees; };
+  /* 層1の点が、どの木の上か（なければ -1） */
+  LD.treeAt = function (x, y) {
+    for (var i = trees.length - 1; i >= 0; i--) {
+      var T = trees[i], top = T.by - T.h * 1.02, u = (y - top) / (T.h * 1.02);
+      if (u < 0 || u > 1) continue;
+      var half = T.type === 'b' ? (u < 0.62 ? T.w * 1.0 : T.w * 0.25) : T.w * (0.15 + 0.95 * u);
+      if (Math.abs(x - T.x) < half + 6) return i;
+    }
+    return -1;
+  };
+  /* 層1の点と小道の近さ（1 で小道のふち） */
+  LD.pathDist = function (x, y) {
+    if (!path) return 9;
+    var best = 9;
+    for (var i = 0; i <= 24; i++) {
+      var t = i / 24, q = bez(path, t), w = pathW(t) * 1.3;
+      var dx = (x - q.x) / w, dy = (y - q.y) / (w * 0.45 + 8);
+      best = Math.min(best, Math.sqrt(dx * dx + dy * dy));
+    }
+    return best;
+  };
+  /* ススキ（層1.35）：さわった所の近くをゆらす。ゆらした本数を返す */
+  LD.pokeSusuki = function (x, y, k) {
+    var n = 0, bottom = V.H * 1.05;
+    for (var i = 0; i < susuki.length; i++) {
+      var s = susuki[i], tx = s.x + Math.sin(s.lean) * s.h, ty = bottom - Math.cos(s.lean) * s.h;
+      var d = Math.min(Math.abs(x - s.x), Math.abs(x - tx));
+      if (d < V.W * 0.035 && y > ty - 24) { s.kick = (s.kick || 0) + (k || 1) * (x < tx ? 0.5 : -0.5); n++; }
+    }
+    return n;
+  };
+  LD.susukiTips = function () {
+    var out = [], bottom = V.H * 1.05;
+    for (var i = 0; i < susuki.length; i++) { var s = susuki[i]; if (s.plume) out.push({ x: s.x + Math.sin(s.lean) * s.h, y: bottom - Math.cos(s.lean) * s.h }); }
+    return out;
+  };
+  LD.updateSusuki = function (dt) {
+    for (var i = 0; i < susuki.length; i++) {
+      var s = susuki[i];
+      if (!s.kick && !s.kv) continue;
+      /* ばねのようにゆれて、もどる */
+      s.kv = (s.kv || 0) + (-s.kick * 14 - (s.kv || 0) * 2.2) * dt;
+      s.kick += s.kv * dt;
+      if (Math.abs(s.kick) < 0.002 && Math.abs(s.kv) < 0.01) { s.kick = 0; s.kv = 0; }
+    }
+  };
+
   function placeTree(x, h, w, type, seed) {
     var T = treeMask(type, h, w, seed);
     T.x = x; T.h = h; T.w = w; T.by = LD.hillY(x) + 3; T.type = type;
@@ -284,7 +333,7 @@
       ctx.lineTo(P[P.length - 2], V.H * 3); ctx.lineTo(P[0], V.H * 3); ctx.closePath();
       ctx.fill();
       if (p.glowI > 0.05 && k < 2) {
-        var sg = ctx.createRadialGradient(SKY.sunX, R.base, 0, SKY.sunX, R.base, W * 0.5);
+        var gx = SKY.glowX(), sg = ctx.createRadialGradient(gx, R.base, 0, gx, R.base, W * 0.5);
         sg.addColorStop(0, U.css(p.glow, 0.28 * p.glowI * (1 - k * 0.5)));
         sg.addColorStop(1, U.css(p.glow, 0));
         ctx.fillStyle = sg; ctx.fill();
@@ -425,7 +474,7 @@
     for (var i = 0; i < susuki.length; i++) {
       var s = susuki[i];
       var w = Math.sin(t * 0.9 + s.ph) * 0.06 + Math.sin(t * 2.1 + s.ph * 1.7) * 0.025;
-      var lean = s.lean + w;
+      var lean = s.lean + w + U.clamp(s.kick || 0, -0.6, 0.6);
       var tx = s.x + Math.sin(lean) * s.h, ty = bottom - Math.cos(lean) * s.h;
       var cx = s.x + Math.sin(lean * 0.4) * s.h * 0.5, cy = bottom - s.h * 0.55;
       ctx.strokeStyle = U.css(stem); ctx.lineWidth = s.w;
