@@ -55,9 +55,10 @@
   var PROF = SK.param('prof', '') ? {} : null, pT = 0;
   function pm(k) { if (!PROF) return; var n = U.now(); PROF[k] = (PROF[k] || 0) + n - pT; pT = n; }
   SK.prof = function () { return PROF; };
-  function drawStation(t) {
+  function drawStation(t, tr) {
     ST.drawFar(ctx, t); pm('far');
     ST.drawTracks(ctx); pm('tracks');
+    if (tr) { TN.drawShadow(ctx, tr, 0.42 * S.pal.sunI); TN.draw(ctx, tr, t); }
     ST.drawNearPoles(ctx);
     ST.drawWires(ctx); pm('wires');
     ST.drawNear(ctx, t); pm('near');
@@ -70,7 +71,7 @@
     S.drawHorizonHaze(ctx, W); pm('pano');
     R.drawGround(ctx, s); pm('ground');
     if (s < R.L_B) { drawStation(t); R.draw(ctx, s); pm('route'); }
-    else { R.draw(ctx, s); pm('route'); drawStation(t); }
+    else { R.draw(ctx, s); pm('route'); drawStation(t, G.cabExp); }
     R.drawLate(ctx, s);
   }
   function render() {
@@ -224,7 +225,7 @@
     for (var s = 0; s < steps; s++) { if (autotap && G.mode !== 'cab') autoTap(dt); step(dt); }
     if (G.train) G.train.shutter = Math.min(1 / 45, Math.max(1 / 90, dt));
     S.recolor(false);
-    AU.update(dt, G);
+    AU.update(dt, G.mode === 'cab' ? G.cabAudio() : G);
     if (AU.updateCab) AU.updateCab(dt, G.mode === 'cab' ? CB.state() : null);
     var b = U.now();
     render();

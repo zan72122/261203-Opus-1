@@ -240,6 +240,7 @@
     if (ex > 1.6) force += (rnd() - 0.5) * (ex - 1.2) * 1.6 + Math.sin(t * 7.3) * (ex - 1.6) * 0.9;
     st.rollV += force * dt; st.roll += st.rollV * dt;
     st.kick *= Math.exp(-dt * 4);
+    if (st.extShake) st.extShake *= Math.exp(-dt * 2.2);
     /* カーブの結果（出るときに） */
     var ci = -1;
     for (i = 0; i < R.curves.length; i++) if (st.s >= R.curves[i].s0 && st.s <= R.curves[i].s1) { ci = i; break; }
@@ -450,7 +451,7 @@
     cam.pitch = -1.6 * D - st.pitchK * 0.06;
     cam.zoom = 0.9;
     cam.horizonFrac = L.port ? 0.42 : 0.4;
-    cam.shx = st.sway * 2.2 * Math.sin(t * 6.7) + st.kick * 4 * Math.sin(t * 40);
+    cam.shx = st.sway * 2.2 * Math.sin(t * 6.7) + st.kick * 4 * Math.sin(t * 40) + (st.extShake || 0) * 2.5 * Math.sin(t * 17);
     cam.shy = st.sway * 1.4 * Math.sin(t * 9.1);
     cam.update();
   };
@@ -489,10 +490,14 @@
     ctx.restore();
   }
   function drawRainVeil(ctx) {
-    ctx.fillStyle = 'rgba(150,160,175,0.18)'; ctx.fillRect(0, 0, L.W, L.dashTop);
-    ctx.strokeStyle = 'rgba(220,230,240,0.35)'; ctx.lineWidth = 1;
+    /* くもり空：上ほど灰色に（こわくない、やわらかい灰色） */
+    var hy = L.H * (cam.horizonFrac || 0.4);
+    var gr = ctx.createLinearGradient(0, 0, 0, L.dashTop);
+    gr.addColorStop(0, 'rgba(128,138,152,0.62)'); gr.addColorStop(hy / L.dashTop, 'rgba(150,160,174,0.38)'); gr.addColorStop(1, 'rgba(140,150,165,0.2)');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, L.W, L.dashTop);
+    ctx.strokeStyle = 'rgba(225,232,242,0.45)'; ctx.lineWidth = 1.3;
     ctx.beginPath();
-    var n = 40, t = st.t, sp = Math.abs(st.v) / VMAX;
+    var n = 64, t = st.t, sp = Math.abs(st.v) / VMAX;
     for (var i = 0; i < n; i++) {
       var x = ((i * 97.3 + t * 210 * (0.4 + (i % 5) * 0.1)) % L.W), y = ((i * 53.1 + t * 900) % L.dashTop);
       var dx = (x - L.W / 2) * sp * 0.15;
@@ -694,7 +699,7 @@
     if (b === 'door' && s === 'ready') glow = 1;
     if (b === 'rev' && st.stop.state === 'over' && st.rev > 0) glow = 1;
     if (b === 'panto' && (s === 'warn' || (s === 'off' && st.leverT > 0.2))) glow = 1;
-    if (b === 'wiper' && st.foam.length > 6 && !st.wiper.on) glow = 1;
+    if (b === 'wiper' && (st.foam.length > 6 || st.drops.length > 30) && !st.wiper.on) glow = 1;
     if (glow) {
       var gk = 0.5 + 0.5 * Math.sin(t * 6);
       ctx.fillStyle = U.rgb([255, 240, 160], 0.14 + 0.3 * gk); ctx.beginPath(); ctx.arc(x, y, r * (1.35 + 0.15 * gk), 0, U.TAU); ctx.fill();

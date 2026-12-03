@@ -320,7 +320,8 @@
       if (hissP.pan) hissP.pan.setTargetAtTime(pan, now, 0.05);
       if (roarP.pan) roarP.pan.setTargetAtTime(pan, now, 0.05);
       if (whineP.pan) whineP.pan.setTargetAtTime(pan, now, 0.05);
-      var near = 1 / (1 + Math.pow(dn / 14, 2));
+      var near = 1 / (1 + Math.pow(dn / 14, 2)), mf = G.muffle || 1;
+      vk *= mf;
       var farv = Math.exp(-dn / 700);
       hiss.gain.setTargetAtTime(vk * (0.05 * farv + 0.12 * near), now, 0.08);
       hissF.frequency.setTargetAtTime(2600 + 1600 * near, now, 0.1);

@@ -74,6 +74,12 @@
 
   /* シールの絵（背景の色と中の絵） */
   var ICON = {
+    hornBack: ['#ffe9c4', function (c, r) {
+      c.save(); c.translate(0, -r * 0.28); c.scale(0.62, 0.62); train(c, r); c.restore();
+      c.save(); c.translate(0, r * 0.3); c.scale(-0.62, 0.62); train(c, r); c.restore();
+      c.strokeStyle = '#e08a2a'; c.lineWidth = r * 0.07; c.lineCap = 'round';
+      for (var i = 0; i < 2; i++) { c.beginPath(); c.arc(-r * 0.62, -r * 0.28, r * (0.16 + i * 0.14), -0.7 + Math.PI, 0.7 + Math.PI); c.stroke(); c.beginPath(); c.arc(r * 0.62, r * 0.3, r * (0.16 + i * 0.14), -0.7, 0.7); c.stroke(); }
+    }],
     pass: ['#bfe0ff', function (c, r) { c.translate(-r * 0.05, 0); train(c, r); c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = r * 0.07; c.beginPath(); c.moveTo(-r * 0.9, -r * 0.45); c.lineTo(-r * 0.4, -r * 0.45); c.moveTo(-r * 0.95, r * 0.45); c.lineTo(-r * 0.3, r * 0.45); c.stroke(); }],
     wash_shiny: ['#d4f2ff', function (c, r) { train(c, r * 0.9); spark(c, r * 0.4, -r * 0.5, r * 0.28, '#ffd23c'); spark(c, -r * 0.45, -r * 0.45, r * 0.18, '#ffd23c'); spark(c, r * 0.1, r * 0.55, r * 0.16, '#fff3a0'); }],
     wash_double: ['#fff2b8', function (c, r) { train(c, r * 0.85); for (var i = 0; i < 5; i++) spark(c, Math.cos(i * 1.3) * r * 0.6, Math.sin(i * 1.3) * r * 0.55, r * 0.2, '#ffb800'); }],

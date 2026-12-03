@@ -81,6 +81,9 @@
       G.mode = 'cab'; G.train = null; ST.zMax = R.Z_JOIN; ST.warn = 0;
       var rain = SK.param('rain', '') ? SK.param('rain', '') === '1' : (G.dayRides > 0 && Math.random() < 0.4);
       G.rideNight = G.tod >= 1.55;
+      /* 駅の手前で、となりの線路を通過列車が追いこしていく回（1回目は必ず） */
+      G.rideExp = SK.param('exp', '') ? SK.param('exp', '') === '1' : (G.rides === 0 || Math.random() < 0.6);
+      G.cabExp = null;
       UI.newList = [];
       CB.start({ rain: rain, shine: UI.data.shine, onFinish: rideDone, onResult: giveStickers });
     });
@@ -93,7 +96,7 @@
     curve_smooth: 'curve_smooth', curve_sway: 'curve_sway', curve_big: 'curve_big',
     stop_perfect: 'stop_perfect', stop_good: 'stop_good', stop_over: 'stop_over', stop_short: 'stop_short',
     jolt: 'jolt', tea: 'tea', teaFix: 'teaFix', spark: 'spark', sparkShow: 'sparkShow', breaker: 'breaker', melody: 'melody',
-    bump: 'bump', charmSpin: 'charmSpin', slip: 'slip', soapMax: 'soapMax', bubbles: 'bubbles'
+    bump: 'bump', charmSpin: 'charmSpin', slip: 'slip', soapMax: 'soapMax', bubbles: 'bubbles', hornBack: 'hornBack'
   };
   /* 運転が終わった：シール・列車の状態を保存して、ホームへもどる */
   /* 止まってドアをあけた：シールをわたす（結果の画面にならぶ） */
@@ -119,7 +122,7 @@
     UI.data.shine = +sh.toFixed(3); UI.data.rides++; UI.save();
     G.last = res; G.rides++; G.dayRides++;
     fadeTo(function () {
-      CB.stop(); G.mode = 'platform'; ST.zMax = 3200;
+      CB.stop(); G.mode = 'platform'; ST.zMax = 3200; G.cabExp = null;
       cam.x = LOC_CAM[0]; cam.y = LOC_CAM[1]; cam.z = LOC_CAM[2]; cam.shx = cam.shy = 0; cam.horizonFrac = cam.horizonFrac0;
       var tr = TN.make({ x: ST.TR[0], z: LOCAL_TIP, v: 0, ncar: 8, shine: sh, foam: foam });
       tr.vT = 0; tr.light = 1; tr.doorsT = 1; tr.doors = 0.6; tr.pantoT = 1;
@@ -222,6 +225,7 @@
     if (G.mode === 'cab') {
       if (SK.autoDrive) SK.autoDrive(CB.state(), dt);
       CB.update(dt);
+      cabExpress(dt);
       todStep(dt);
       return;
     }
@@ -342,6 +346,26 @@
     cam.yaw = G.yaw; cam.pitch = G.pitch; cam.zoom = G.zoom;
     todStep(dt);
   };
+
+  /* 運転中：となりの線路の通過列車（警笛を鳴らすと、むこうも鳴らしてお返事） */
+  function cabExpress(dt) {
+    var cs = CB.state(); if (!cs) return;
+    var toStop = R.STOP_S - cs.s, e = G.cabExp;
+    if (!e && G.rideExp && !cs.expDone && toStop < 235 && toStop > 50 && cs.v > 2) {
+      cs.expDone = 1;
+      e = G.cabExp = TN.make({ z: cam.z + 430, v: 60 });
+      e.vT = 60; e.light = 1; e.bornT = cs.t; e.answered = 0; e.answerT = 0;
+      emit('chime');
+    }
+    if (!e) return;
+    e.z -= e.v * dt; e.shutter = 1 / 60;
+    var rel = cam.z - e.z;
+    if (rel > -30 && rel < e.len + 10) cs.extShake = Math.max(cs.extShake || 0, 0.7);
+    if (!e.answered && cs.hornT > e.bornT && rel > -160 && rel < e.len + 60) { e.answered = 1; e.answerT = G.t + 0.7; }
+    if (e.answerT && G.t > e.answerT) { e.answerT = 0; emit('horn', { z: e.z }); if (cs.log.indexOf('hornBack') < 0) cs.log.push('hornBack'); }
+    if (e.z + e.len < cam.z - 500) G.cabExp = null;
+  }
+  G.cabAudio = function () { return { t: G.t, train: G.cabExp, muffle: 0.45 }; };
 
   /* 時間帯（ゆっくり夕方へ。朝はさかのぼる＝夜明け） */
   function todStep(dt) {
