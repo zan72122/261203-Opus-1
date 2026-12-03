@@ -142,7 +142,8 @@
       var tgt = free ? M.stationStop : M.brakeStop;
       var dist = TR.ahead(this.s, tgt); if (dist > L * 0.5) dist = 0;
       var vt = stopSpeed(dist, free ? 2.2 : 4.5, 1.1);
-      this.v = toward(this.v, vt, 1.0, this.v > 14 ? 10 : 6.5, dt);
+      var need = this.v * this.v / (2 * Math.max(0.8, dist - 0.6));
+      this.v = toward(this.v, vt, 1.0, U.clamp(need * 1.15, 6.5, 18), dt);
       if (dist < 0.02 && this.v < 0.05) { this.v = 0; this.s = tgt; this.state = free ? 'load' : 'hold'; this.wait = 0; }
     } else if (st === 'hold') {
       this.v = 0;

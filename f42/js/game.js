@@ -322,13 +322,12 @@
     var r = tr.ride, gr = r.grade;
     G.finale = { tr: tr, grade: gr, t: 0 };
     award(gr);
-    if (r.super) { award('super'); tr.hair = 1; fx('puff', null, 1, tr); }
+    if (r.super) { award('super'); tr.hair = 1; fx('puff', null, 0.3, tr); }
     if (gr === 'great') { G.waveT = 7; G.jumpT = 6; tr.cheer = 6; emote(tr, 'star', 5); fx('confetti', tr); fx('rainbow'); snd('fanfare'); }
     else if (gr === 'normal') { G.waveT = 5; tr.cheer = 2.5; emote(tr, 'note', 4); snd('happy'); }
     else { tr.sleepy = 1; G.waveT = 2; emote(tr, 'sleepy', 5); snd('sleepy'); }
     if (r.revLoop) emote(tr, 'dizzy', 5);
-    if (tr.cargo.length === 0 && JC.items && JC.items.lostOf(tr) > 0) emote(tr, 'search', 6);
-    else if (JC.items && JC.items.lostOf(tr) > 0) emote(tr, 'search', 6);
+    if (JC.items && JC.items.lostOf(tr) > 0) emote(tr, 'search', 6);
   }
 
   G.update = function (dt) {
