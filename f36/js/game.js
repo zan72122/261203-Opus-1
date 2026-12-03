@@ -28,7 +28,7 @@
   G.init = function () {
     G.t = 0; G.mode = 'out'; G.modeT = 0; G.P = 0; G.Pt = 0; G.S = 0; G.k = 0; G.eyeK = 0;
     G.touched = false; G.idle = 0; G.trail = []; G.taps = 0; G.nextMeteor = 6; G.fadeDir = 0;
-    G.fade = G.fade || 0; G.fadeCol = G.fadeCol || '8,12,26';
+    G.fade = G.fade || 0; G.fadeCol = G.fadeCol || '104,110,168';
     G.nightOn = false; G.nightT = 0; G.ending = null; G.endT = 0; G.endKey = null;
     G.heat = 0; G.jam = false; G.jamTaps = 0; G.lastDomeTap = -9; G.steamT = 0; G.lastTrace = -9;
     G.aim = null; G.settled = 0; G.autoLook = false; G.autoAimed = false;
@@ -298,9 +298,9 @@
       if (G.endT > 15 && !G.fadeDir) { G.fadeDir = 1; G.fadeCol = '255,232,206'; G.endKey = 'dawn'; }
     } else if (k === 'sleep') {
       if (G.endT > 7 && !G.bigMeteor) { G.bigMeteor = true; SKY.meteor(V.W * 0.25, V.H * 0.08); if (AU()) AU().meteor(); }
-      if (G.endT > 12 && !G.fadeDir) { G.fadeDir = 1; G.fadeCol = '8,12,26'; G.endKey = 'sleep'; }
+      if (G.endT > 12 && !G.fadeDir) { G.fadeDir = 1; G.fadeCol = '104,110,168'; G.endKey = 'sleep'; }
     } else if (k === 'idle') {
-      if (!G.fadeDir) { G.fadeDir = 1; G.fadeCol = '8,12,26'; G.endKey = 'idle'; }
+      if (!G.fadeDir) { G.fadeDir = 1; G.fadeCol = '104,110,168'; G.endKey = 'idle'; }
     }
   }
 
@@ -361,7 +361,7 @@
       /* さわらないとき：夜になったら土星へ */
       if (!G.aim && !G.ending && G.nightOn && G.S > 0.42 && G.P > 0.98 && !down && (!G.touched || G.idle > 6)) { G.aimAt(G.targets.saturn()); G.autoAimed = true; }
       /* 止まって少ししたら、のぞく */
-      var wait = G.blocked ? 4 : 1.3;
+      var wait = G.blocked ? 2.4 : 1.3;
       if (G.aim && G.autoLook && !down && G.settled > wait && !G.ending) G.look();
       /* 流れ星 */
       if (G.S > 0.8) {

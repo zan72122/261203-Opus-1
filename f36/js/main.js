@@ -213,7 +213,7 @@
       else if (tg === 'tree') { var T0 = LD.trees()[Math.floor(atR() * 4)]; x = cam.tx(T0.x, 1); y = cam.ty(T0.by - T0.h * 0.6, 1); }
       else if (tg === 'path') { x = cam.tx(L.X0 - L.rW * 0.9, 1); y = cam.ty(L.groundY + L.rW * 0.5, 1); }
       else if (tg === 'meadow') { x = cam.tx(L.X0 - L.rW * 3.4, 1); y = cam.ty(LD.hillY(L.X0 - L.rW * 3.4) + L.rW * 0.7, 1); }
-      else if (tg === 'town') { x = V.W * 0.15; y = cam.ty(L.horizon + 4, 0.12); }
+      else if (tg === 'town') { x = V.W * 0.19; y = cam.ty(L.horizon + V.H * 0.025, 0.15); }
       else if (tg === 'lamp') { var lp = D.lampPos(); x = cam.tx(lp.x, 1); y = cam.ty(lp.y, 1); }
       else if (tg === 'susuki') { x = V.W * 0.04; y = V.H * 0.85; }
       else { x = V.W * (0.1 + atR() * 0.8); y = V.H * (0.05 + atR() * 0.3); }

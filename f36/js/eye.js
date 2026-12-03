@@ -260,8 +260,8 @@
       }
       if (v.filter) {
         /* 黒いフィルターが広がって、その中に太陽 */
-        var fr = U.lerp(0.22, 1.6, U.easeOut(v.filterT));
-        c.save(); c.beginPath(); c.arc(0.5, 0.55, fr, 0, TAU); c.clip();
+        var fe = U.easeOut(v.filterT), fr = U.lerp(0.22, 1.5, fe);
+        c.save(); c.beginPath(); c.arc(U.lerp(0.5, 0, fe), U.lerp(0.55, 0, fe), fr, 0, TAU); c.clip();
         fill(c, '#070503');
         var cv = sunTex(), R = 0.74, strips = 14, sh = cv.height / strips;
         c.save(); c.translate(0, 0.04); c.scale(1, 0.95);

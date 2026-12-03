@@ -27,7 +27,7 @@
       low: U.keyed(KL, S, true), hor: U.keyed(KH, S, true),
       glow: U.keyed(KG, S, true), glowI: U.keyed(KGI, S), belt: U.keyed(KBELT, S),
       stars: U.sstep(0.28, 0.95, S),
-      sunE: 4.2 - S * 20,           /* 太陽の仰角（度） */
+      sunE: 4.2 + (L.land ? 0 : 1.6) - S * 20,           /* 太陽の仰角（度） */
       sunAz: SKY.dawn > 0.5 ? -52 : 52   /* 太陽の方位（見ている向きから右へ、度）。夜明けは左から */
     };
     p.stops = [p.hor, p.low, p.mid, p.up, p.zen];
@@ -68,7 +68,8 @@
   SKY.resize = function () {
     var W = V.W, H = V.H;
     SKY.kpx = Math.max(H, W * 0.75) * 1.05;
-    SKY.sunX = W * (L.land ? 0.9 : 0.86);
+    /* 縦長では、スギの木にかくれないよう、ドームとスギのあいだに沈む */
+    SKY.sunX = W * (L.land ? 0.9 : 0.718);
     makeStars();
     makeMilkyWay();
     makeClouds();
