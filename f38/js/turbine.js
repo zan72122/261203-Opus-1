@@ -5,7 +5,7 @@
 (function (g) {
   'use strict';
   var WF = g.WF, U = WF.U, cam = WF.cam, LD = WF.land;
-  var TB = WF.turbines = { list: [] };
+  var TB = WF.turbines = { list: [], gen: 0, revN: 0, warn: 0 };
   var D2R = Math.PI / 180;
   var HUB = 81.3, R = 43, OVER = 4.6;
   var RPM_MIN = 6, RPM_RATED = 19, CUT_IN = 3.0, RATED_U = 11;
@@ -86,7 +86,7 @@
     if (d > 0) {
       if (t.rev > 0) { t.rev = 0; t.revPush = 0; }
       /* 風がないと、手ではゆっくりしか回らない */
-      var cap = Math.max(HAND_MAX + Math.min(1.8, t.handN * 0.06), t.wRpm + 8);
+      var cap = t.wRpm < 2 ? HAND_MAX + Math.min(1.8, t.handN * 0.06) : t.wRpm + 8;
       if (rpm < cap) rpm = Math.min(cap, rpm + d);
       t.handN += d * 0.4;
       if (t.wRpm < 2 && rpm > 2.5 && t.handN > 2 && !t.handRec) { t.handRec = true; hit('hand', t); }

@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   var WF = g.WF, U = WF.U, V = WF.view, cam = WF.cam, SK = WF.sky, CL = WF.clouds, LD = WF.land,
-    TB = WF.turbines, W = WF.wind, G = WF.game, A = WF.audio;
+    TB = WF.turbines, W = WF.wind, G = WF.game, A = WF.audio, FX = WF.fx, PN = WF.panel, PL = WF.play, RC = WF.rec;
   var canvas = document.getElementById('c');
   var t0b = g.performance.now();
   V.init(canvas);
@@ -14,7 +14,16 @@
   LD.build();
   CL.init(3801);
   TB.init(5);
-  G.init();
+  FX.init();
+  RC.load();
+  /* 確認用：?weather=fair|storm|calm、?day=N、?lever=0..1 */
+  var dayP = WF.param('day', '');
+  if (dayP !== '') RC.day = parseInt(dayP, 10) || 0;
+  var wP = WF.param('weather', '');
+  G.init(/^(fair|storm|calm)$/.test(wP) ? wP : G.weatherFor(RC.day));
+  var levP = WF.param('lever', '');
+  if (levP !== '') { PN.lever = PN.target = U.clamp(parseFloat(levP) || 0, 0, 1); G.lever = PN.lever; }
+  G.onReset = function () { CL.resetPlay(); };
   var pal = SK.pal(0);
   CL.tintAll(pal);
   WF.bootMs = g.performance.now() - t0b;
@@ -23,10 +32,24 @@
   var skip = parseFloat(WF.param('skip', '0')) || 0;
   var autoswipe = WF.param('autoswipe', '');
   function step(dt) {
+    PN.update(dt);
+    PL.update();
     G.update(dt);
     TB.update(dt, W, G.t);
-    CL.update(dt, W.speed, W.dir);
+    /* 逆回しの風車は扇風機：雲を逆に吹く。時間のまきもどしでは、雲が大きく逆もどり */
+    var cloudK = G.rewinding ? -3 : 1 - Math.min(1.8, TB.revN * 0.6);
+    CL.update(dt, W.speed * cloudK, W.dir);
+    FX.update(dt, G.t);
+    RC.update(dt);
     pal = SK.pal(G.S);
+    weatherPal(pal);
+  }
+  /* 天気で、日ざしと影と星をかえる（色の焼きなおしは要らない） */
+  function weatherPal(p) {
+    var st = G.storm;
+    if (st > 0.01) { p.shadowA *= 1 - st; p.sunI *= 1 - 0.55 * st; }
+    if (G.ending === 'low') p.star = Math.min(1.4, p.star * 1.4);
+    if (G.ending === 'lantern') p.star = Math.min(1.3, p.star * 1.3);
   }
   if (skip > 0) {
     for (var s = 0; s < skip * 30; s++) { if (autoswipe) autoSwipe(1 / 30); step(1 / 30); }
@@ -42,14 +65,24 @@
     SK.draw(ctx, pal, t);
     SK.drawSun(ctx, pal);
     CL.draw(ctx, pal);
+    FX.drawSky(ctx, pal, t);
     for (k = 0; k < LD.layers.length; k++) {
       LD.drawLayer(ctx, k, pal, W.drawSheens);
       LD.drawLights(ctx, k, pal, t);
       TB.drawLayer(ctx, k, pal, t);
+      FX.drawLayer(ctx, k);
     }
     LD.drawGrass(ctx, pal, W, t);
     W.drawAir(ctx, pal);
+    /* 嵐の日はどんより、なぎの日はほんのりかすむ */
+    if (G.storm > 0.01) { ctx.fillStyle = 'rgba(74,84,100,' + (0.44 * G.storm).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
+    var hzc = G.calm * 0.08 * (1 - U.sstep(0.8, 1.4, G.S));
+    if (hzc > 0.003) { ctx.fillStyle = 'rgba(255,232,196,' + hzc.toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
+    FX.drawFront(ctx, pal, t);
+    PN.draw(ctx, pal, t);
+    PL.draw(ctx, t);
     W.drawHint(ctx, t, G.hintA);
+    RC.draw(ctx, t, G.fade);
     if (G.fade > 0.003) { ctx.fillStyle = 'rgba(226,236,246,' + U.smooth(G.fade).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
   }
 
@@ -69,29 +102,8 @@
     return Math.min(1, sum);
   }
 
-  /* ---------- 入力（なぞる。どこをさわってもよい） ---------- */
-  var ptrs = {};
-  function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  canvas.addEventListener('pointerdown', function (e) {
-    e.preventDefault();
-    A.unlock();
-    var p = pos(e);
-    G.touch();
-    ptrs[e.pointerId] = { tr: W.down(p.x, p.y), tm: g.performance.now() };
-    try { canvas.setPointerCapture(e.pointerId); } catch (er) { }
-  }, { passive: false });
-  canvas.addEventListener('pointermove', function (e) {
-    var q = ptrs[e.pointerId];
-    if (!q) return;
-    e.preventDefault();
-    var p = pos(e), now = g.performance.now(), dt = Math.max(0.008, (now - q.tm) / 1000);
-    q.tm = now;
-    var v = W.move(q.tr, p.x, p.y, dt);
-    if (v > 0) { G.touch(); if (v > 300) A.whoosh(U.sat(v / 2500), p.x / V.W * 2 - 1); }
-  }, { passive: false });
-  function up(e) { var q = ptrs[e.pointerId]; if (q) { W.up(q.tr); delete ptrs[e.pointerId]; } A.unlock(); }
-  canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointercancel', up);
+  /* ---------- 入力（どこを・何回・どんな速さで・どの順番で。play.js） ---------- */
+  PL.attach(canvas);
   /* iPad の Safari は指をはなしたときでないと音を出せないことがある */
   document.addEventListener('touchend', function () { A.unlock(); }, { passive: true });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
@@ -101,7 +113,7 @@
   /* ---------- 画面サイズ ---------- */
   var resizeT = 0;
   g.addEventListener('resize', function () { resizeT = 0.3; });
-  function doResize() { V.resize(); LD.build(); LD.tintAll(pal); CL.place(); }
+  function doResize() { V.resize(); LD.build(); LD.tintAll(pal); CL.place(); RC.dirty = true; }
   document.addEventListener('visibilitychange', function () { A.pause(document.hidden); last = 0; });
 
   /* ---------- 重いときは解像度を下げる ---------- */
@@ -154,6 +166,7 @@
     CL.tint(pal, 2);
     LD.tint(pal, 2);
     A.update(dt, W.speed, G.S, swishAmount(), G.t);
+    A.loops(FX.rain + 0.25 * Math.min(2, CL.darkCount()), TB.revN, TB.warn);
     var t1 = g.performance.now();
     render();
     var t2 = g.performance.now();
