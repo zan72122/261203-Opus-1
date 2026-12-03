@@ -8,8 +8,24 @@
 
   /* ---------- 画面とカメラ ---------- */
   /* となりの岸壁（水の上をはさんだ向こう）から、目の高さ 6m で見る */
+  /* 作業中（work）：トレーラー・吊り荷・船のベイが大きく見える寄りの画角。
+     出港から（wide）：もとの、水の上 6.5m からの引きの画角 */
+  GC.camMode = 'work';
   function setCamera() {
     const W = V.W, H = V.H, asp = W / H;
+    const cp = GC.param('cam', '');
+    V.camVer = (V.camVer || 0) + 1;
+    if (cp) { const a = cp.split(',').map(Number); cam.look(a[0], a[1], a[2], a[3], a[4], a[5]); cam.size(W, H, W / (2 * (a[6] || 0.75))); return; }
+    if (GC.camMode === 'work') {
+      if (asp >= 1.05) {
+        cam.look(112, 17, -46, 28, 21, 2);
+        cam.size(W, H, Math.min(W / (2 * 0.56), H / (2 * 0.42)));
+      } else {
+        cam.look(124, 20, -56, 30, 21, 6);
+        cam.size(W, H, Math.min(W / (2 * 0.42), H / (2 * 0.62)));
+      }
+      return;
+    }
     if (asp >= 1.05) {
       cam.look(166, 6.5, -32, 14, 36, 6);
       cam.size(W, H, W / (2 * 0.75));
@@ -19,6 +35,7 @@
       cam.size(W, H, Math.min(W / (2 * 0.5), H / (2 * 0.62)));
     }
   }
+  GC.setCamera = setCamera;
   function resize() {
     const w = g.innerWidth || 1194, h = g.innerHeight || 834;
     const d = Math.min(g.devicePixelRatio || 1, 2);

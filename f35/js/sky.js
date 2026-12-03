@@ -340,7 +340,7 @@
   SKY.prepare = function () {
     hfx = cam.fx; hfz = cam.fz; const hl = Math.hypot(hfx, hfz); hfx /= hl; hfz /= hl;
     SKY.hy = elevY(0);
-    const key = V.W + 'x' + V.H + ':' + V.dpr.toFixed(3) + ':' + Math.round(SKY.S * 70);
+    const key = V.W + 'x' + V.H + ':' + V.dpr.toFixed(3) + ':' + Math.round(SKY.S * 70) + ':' + (V.camVer || 0);
     if (key !== skyKey) { skyKey = key; buildSky(); buildFar(); buildBg(); }
   };
   /* 空・遠景・水の地の色をまとめた背景（画面と同じ解像度で 1:1 に貼る） */

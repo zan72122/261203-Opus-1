@@ -121,13 +121,14 @@
       c.restore();
     }
     /* 岸壁の端の壁（x=QX、海に面した側） */
+    /* （カメラが岸壁の端に近いときもあるので、近い面で切り取って描く） */
     c.beginPath();
-    if (quad(c, [QX, QY, 0], [QX, QY, -260], [QX, 0, -260], [QX, 0, 0])) {
+    if (GC.polyClip(c, [QX, QY, 0, QX, QY, -260, QX, 0, -260, QX, 0, 0], 4)) {
       c.fillStyle = L.col(WALL, 1, 0, 0, 120); c.fill();
     }
     /* 水ぎわのぬれた色 */
     c.beginPath();
-    if (quad(c, [QX, 1.1, 0], [QX, 1.1, -260], [QX, 0, -260], [QX, 0, 0])) { c.fillStyle = 'rgba(20,25,30,0.35)'; c.fill(); }
+    if (GC.polyClip(c, [QX, 1.1, 0, QX, 1.1, -260, QX, 0, -260, QX, 0, 0], 4)) { c.fillStyle = 'rgba(20,25,30,0.35)'; c.fill(); }
     /* 防舷材（黒いゴム） */
     for (let z = -8; z > -200; z -= 16) {
       c.beginPath();
@@ -135,10 +136,10 @@
     }
     /* 岸壁の上のふち（明るい線） */
     c.strokeStyle = L.col(CONC, 0.5, 1, 0, 120); c.lineWidth = 1;
-    c.beginPath(); GC.line(c, QX, QY, 0, QX, QY, -260); c.stroke();
+    c.beginPath(); GC.line(c, QX, QY, 0, QX, QY, -80); c.stroke();
     /* 岸壁のふち（海側の縁石） */
     c.beginPath();
-    if (quad(c, [QX, QY + 0.25, 0], [-1500, QY + 0.25, 0], [-1500, QY, -0.3], [QX, QY, -0.3])) { c.fillStyle = L.col(CONC2, 0, 0.3, -1, 150); c.fill(); }
+    if (GC.polyClip(c, [QX, QY + 0.25, 0, -1500, QY + 0.25, 0, -1500, QY, -0.3, QX, QY, -0.3], 4)) { c.fillStyle = L.col(CONC2, 0, 0.3, -1, 150); c.fill(); }
     /* 係船柱 */
     for (const bx of port.bollards) {
       const d = cam.dist(bx, QY, -1);
@@ -216,7 +217,7 @@
     makeYard();
   };
   port.prepare = function () {
-    const key = V.W + 'x' + V.H + ':' + V.dpr.toFixed(3) + ':' + Math.round(SKY.S * 30);
+    const key = V.W + 'x' + V.H + ':' + V.dpr.toFixed(3) + ':' + Math.round(SKY.S * 30) + ':' + (V.camVer || 0);
     if (key !== gKey) { gKey = key; buildGround(); }
   };
   port.drawGround = function (ctx) {
