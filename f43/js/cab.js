@@ -240,6 +240,8 @@
     if (ex > 1.6) force += (rnd() - 0.5) * (ex - 1.2) * 1.6 + Math.sin(t * 7.3) * (ex - 1.6) * 0.9;
     st.rollV += force * dt; st.roll += st.rollV * dt;
     st.kick *= Math.exp(-dt * 4);
+    /* 止まったまま何もしていない：レバーの合図をもう一度 */
+    if (Math.abs(st.v) < 0.3 && Math.abs(st.leverT) < 0.1 && st.stop.state !== 'arrived' && st.doneT < 0) st.stillT = (st.stillT || 0) + dt; else st.stillT = 0;
     if (st.extShake) st.extShake *= Math.exp(-dt * 2.2);
     /* カーブの結果（出るときに） */
     var ci = -1;
@@ -469,6 +471,7 @@
     drawHeadlight(ctx);
     ctx.restore();
     if (st.rain) drawRainVeil(ctx);
+    drawWashHint(ctx);
     drawGlass(ctx);
     drawNose(ctx);
     drawFrame(ctx);
@@ -488,6 +491,16 @@
     gr.addColorStop(0, U.rgb([255, 240, 200], 0.22 * p.lights)); gr.addColorStop(1, 'rgba(255,240,200,0)');
     ctx.fillStyle = gr; ctx.fillRect(-R2, -R2, R2 * 2, R2 * 2);
     ctx.restore();
+  }
+  /* 洗車機の合図：近づくと看板のまわりがふんわり光る（まださわっていなければ） */
+  function drawWashHint(ctx) {
+    if (!st.hintWash || R.wash.on || st.s > R.WASH[0] - 2) return;
+    var ws = R.washScreen(); if (!ws || ws.d > 150 || ws.d < 12) return;
+    var t = st.t, k = 0.5 + 0.5 * Math.sin(t * 5);
+    ctx.strokeStyle = 'rgba(255,236,150,' + (0.35 + 0.45 * k).toFixed(3) + ')'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(ws.x, ws.y, ws.r * (1.05 + 0.12 * k), 0, U.TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.25 * (1 - k)).toFixed(3) + ')'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(ws.x, ws.y, ws.r * (1.3 + 0.3 * (1 - k)), 0, U.TAU); ctx.stroke();
   }
   function drawRainVeil(ctx) {
     /* くもり空：上ほど灰色に（こわくない、やわらかい灰色） */
@@ -829,7 +842,7 @@
     ctx.fillStyle = st.lever > 0.05 ? '#7fe08a' : st.lever < -0.05 ? '#ff8a72' : '#e8ecf0';
     ctx.beginPath(); ctx.arc(x, ky, kr * 0.32, 0, U.TAU); ctx.fill();
     /* はじめの合図：上へ動かす矢印 */
-    if (st.hintLever && st.t > 1.2) {
+    if ((st.hintLever && st.t > 1.2) || st.stillT > 7) {
       var a = 0.5 + 0.5 * Math.sin(t * 4), oy = (t * 40) % 40;
       ctx.strokeStyle = 'rgba(255,255,255,' + (0.4 + 0.5 * a).toFixed(3) + ')'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(x - kr * 2.4, ky - 30 - oy + 20); ctx.lineTo(x - kr * 2.4 + 16, ky - 50 - oy + 20); ctx.lineTo(x - kr * 2.4 + 32, ky - 30 - oy + 20); ctx.stroke();
