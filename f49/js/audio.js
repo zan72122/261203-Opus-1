@@ -75,6 +75,12 @@
     return b;
   }
 
+  /* 逆再生の鐘（巻き戻しのからくり用） */
+  function reverse(b) {
+    var n = b.length, r = c.createBuffer(1, n, b.sampleRate), s0 = b.getChannelData(0), d = r.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = s0[n - 1 - i];
+    return r;
+  }
   function pan(node, p) {
     if (c.createStereoPanner) { var s = c.createStereoPanner(); s.pan.value = p; node.connect(s); return s; }
     return node;
@@ -155,18 +161,25 @@
 
   A.update = function (dt, GM) {
     if (!c || c.state !== 'running') return;
-    if (queue.length) { var q = queue.shift(); bufs[q[0]] = makeBell(q[1], q[2], q[3]); }
+    if (queue.length) { var q = queue.shift(); bufs[q[0]] = makeBell(q[1], q[2], q[3]); bufs['r' + q[0]] = reverse(bufs[q[0]]); }
     var now = c.currentTime, t = GM.t, S = GM.S;
     amb.wind.gain.setTargetAtTime(0.022 + 0.012 * Math.sin(t * 0.31) * Math.sin(t * 0.11 + 1), now, 0.6);
     amb.windF.frequency.setTargetAtTime(340 + 120 * Math.sin(t * 0.23), now, 0.8);
     amb.town.gain.setTargetAtTime(0.010 * (1 - 0.4 * U.sat(S - 1)), now, 1.0);
     if (GM.phase !== 'show') {
       amb.nextBird -= dt;
-      if (amb.nextBird <= 0) { chirp(S > 1.2); amb.nextBird = 3 + Math.random() * 6; }
+      if (amb.nextBird <= 0) { if (S < 2.4) chirp(S > 1.2); else if (Math.random() < 0.35) owl(); amb.nextBird = 3 + Math.random() * 6; }
       amb.nextCoo -= dt;
       if (amb.nextCoo <= 0) { if (KT.birds && KT.birds.perched() > 0) coo(Math.random() * 0.8 - 0.4); amb.nextCoo = 7 + Math.random() * 9; }
     }
   };
+
+  /* 夜：ふくろう「ホー、ホー」 */
+  function owl() {
+    var t0 = c.currentTime + 0.05, p = Math.random() * 1.2 - 0.6;
+    tone('sine', 400, 370, 0.45, 0.02, p, t0, 0.6);
+    tone('sine', 410, 360, 0.7, 0.022, p, t0 + 0.7, 0.6);
+  }
 
   /* ---------- からくりの音 ---------- */
   /* 針が5分進む：カチッ＋歯車のうなり */
@@ -182,19 +195,21 @@
     for (var i = 1; i < 6; i++) noise(0.012, 'highpass', 3500, 0.7, 0.03 * v, 0.05, t0 + 0.1 * i, 0.1);
     noise(0.04, 'bandpass', 900, 1.5, 0.07 * v, 0.05, t0 + 0.68, 0.3);
   };
-  A.chime = function (n) { if (!c) return; play('n' + n, 1, 0.16, n < 3 ? -0.4 : 0.4, 0.7); };
-  A.ev = function (e) {
+  A.chime = function (n, vol, rate) { if (!c) return; play('n' + n, rate || 1, 0.22 * (vol || 1), n < 3 ? -0.4 : 0.4, 0.7); };
+  A.ev = function (e, o) {
     if (!c || c.state !== 'running') return;
-    var t0 = c.currentTime + 0.01;
+    o = o || {};
+    var t0 = c.currentTime + 0.01, r = o.rate || 1, pre = o.rev ? 'r' : '';
+    var wr = o.wob ? 1 + (Math.random() - 0.5) * 0.1 : 1;
     switch (e.k) {
-      case 'note': play('n' + e.n, 1, 0.36 * e.v, e.n < 3 ? -0.35 : 0.35, 0.65); break;
-      case 'bass': play('bass', e.f / 130.81, 0.24 * e.v, 0, 0.6); break;
-      case 'big': play('big', 1, 0.62, 0, 0.9); noise(0.03, 'highpass', 1800, 0.7, 0.06, 0, t0, 0.5); break;
+      case 'note': play(pre + 'n' + e.n, r * wr, 0.36 * e.v, e.n < 3 ? -0.35 : 0.35, 0.65); break;
+      case 'bass': play(pre + 'bass', e.f / 130.81 * r, 0.24 * e.v, 0, 0.6); break;
+      case 'big': play(pre + 'big', 1, 0.62, 0, 0.9); noise(0.03, 'highpass', 1800, 0.7, 0.06, 0, t0, 0.5); break;
       case 'drum':
         noise(0.12, 'bandpass', 1700, 0.8, 0.07 * e.v, -0.1, t0, 0.25);
-        tone('sine', 150, 80, 0.12, 0.08 * e.v, -0.1, t0, 0.2);
+        tone('sine', 150 * r, 80 * r, 0.12, 0.08 * e.v, -0.1, t0, 0.2);
         break;
-      case 'tr': trumpet(e.f, e.d, t0); break;
+      case 'tr': trumpet(e.f.map(function (f) { return f * r * wr; }), e.d / Math.max(0.5, r), t0, o.mute); break;
       case 'clunk':
         tone('sine', 140, 60, 0.35, 0.16, 0, t0, 0.5);
         noise(0.18, 'lowpass', 700, 0.8, 0.12, 0, t0, 0.5);
@@ -210,7 +225,7 @@
         break;
     }
   };
-  function trumpet(fs, dur, t0) {
+  function trumpet(fs, dur, t0, mute) {
     for (var v = 0; v < fs.length; v++) {
       var f = fs[v];
       var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
@@ -220,7 +235,8 @@
       vib.connect(vg); vg.connect(o.frequency); vg.connect(o2.frequency);
       var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.5;
       lp.frequency.setValueAtTime(700, t0); lp.frequency.linearRampToValueAtTime(3200, t0 + 0.04); lp.frequency.setTargetAtTime(1900, t0 + 0.05, 0.12);
-      var gn = c.createGain(), vol = v ? 0.1 : 0.14;
+      if (mute) lp.frequency.setTargetAtTime(650, t0 + 0.01, 0.02);
+      var gn = c.createGain(), vol = (v ? 0.1 : 0.14) * (mute ? 0.6 : 1);
       gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(vol, t0 + 0.03); gn.gain.setValueAtTime(vol * 0.85, t0 + Math.max(0.05, dur - 0.06));
       gn.gain.linearRampToValueAtTime(0, t0 + dur + 0.05);
       var mix = c.createGain(); mix.gain.value = 0.5;
@@ -248,4 +264,101 @@
     }
     s.connect(bp); bp.connect(gn); out(gn, p, 0.3); s.start(t0, Math.random()); s.stop(t0 + n / r + 0.1);
   }
+
+  /* ---------- 遊びの効果音（やさしい音だけ） ---------- */
+  var whirrN = null;
+  A.whirr = function (on, k) {
+    if (!c || c.state !== 'running') return;
+    var now = c.currentTime;
+    if (on && !whirrN) {
+      var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 60;
+      var bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 500; bp.Q.value = 2;
+      var gn = c.createGain(); gn.gain.value = 0;
+      o.connect(bp); bp.connect(gn); out(gn, 0, 0.1); o.start();
+      whirrN = { o: o, g: gn, f: bp };
+    }
+    if (whirrN) {
+      if (on) {
+        k = k || 0.3;
+        whirrN.o.frequency.setTargetAtTime(50 + 90 * k, now, 0.1);
+        whirrN.f.frequency.setTargetAtTime(400 + 700 * k, now, 0.1);
+        whirrN.g.gain.setTargetAtTime(0.035 + 0.02 * k, now, 0.08);
+        if (Math.random() < 0.25) noise(0.012, 'highpass', 3000, 0.7, 0.025, 0.05, now, 0.1);
+      } else {
+        whirrN.g.gain.setTargetAtTime(0, now, 0.06);
+        var w = whirrN; whirrN = null;
+        setTimeout(function () { try { w.o.stop(); } catch (e) { } }, 400);
+      }
+    }
+  };
+  function knock(t0, v, p) {
+    noise(0.05, 'bandpass', 900, 3, 0.12 * v, p || 0, t0, 0.3);
+    tone('sine', 240, 150, 0.08, 0.1 * v, p || 0, t0, 0.2);
+  }
+  function boing(t0, f0, f1, dur, vol) {
+    var o = c.createOscillator(); o.type = 'sine';
+    var lfo = c.createOscillator(); lfo.frequency.value = 14; var lg = c.createGain(); lg.gain.value = f0 * 0.15;
+    lfo.connect(lg); lg.connect(o.frequency);
+    o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.4); o.frequency.exponentialRampToValueAtTime(f0 * 0.8, t0 + dur);
+    lg.gain.setValueAtTime(f0 * 0.15, t0); lg.gain.linearRampToValueAtTime(0, t0 + dur);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(vol, t0 + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+    o.connect(gn); out(gn, 0, 0.3); o.start(t0); lfo.start(t0); o.stop(t0 + dur + 0.05); lfo.stop(t0 + dur + 0.05);
+  }
+  function bark(t0, p) {
+    for (var i = 0; i < 2; i++) {
+      var ts = t0 + i * 0.2;
+      var o = c.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(520, ts); o.frequency.exponentialRampToValueAtTime(300, ts + 0.1);
+      var bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.5;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0, ts); gn.gain.linearRampToValueAtTime(0.06, ts + 0.012); gn.gain.exponentialRampToValueAtTime(0.0005, ts + 0.13);
+      o.connect(bp); bp.connect(gn); out(gn, p, 0.3); o.start(ts); o.stop(ts + 0.15);
+      noise(0.06, 'bandpass', 1400, 1, 0.03, p, ts, 0.2);
+    }
+  }
+  A.sfx = function (name, v) {
+    if (!c || c.state !== 'running') return;
+    var t0 = c.currentTime + 0.01, i;
+    switch (name) {
+      case 'whoosh': noise(0.35, 'bandpass', 900, 0.8, 0.05, -0.3, t0, 0.2); tone('sine', 500, 900, 0.3, 0.02, -0.3, t0, 0.2); break;
+      case 'clack': noise(0.03, 'highpass', 2500, 0.7, 0.09, 0, t0, 0.3); tone('triangle', v === 'B' ? 700 : v === 'S' ? 1100 : 900, 600, 0.08, 0.06, 0, t0, 0.3);
+        play('n' + (v === 'B' ? 0 : v === 'S' ? 2 : 4), 2, 0.12, 0, 0.5); break;
+      case 'plop': tone('sine', 300, 520, 0.12, 0.06, -0.5, t0, 0.2); noise(0.03, 'lowpass', 900, 0.8, 0.05, -0.5, t0, 0.1); break;
+      case 'rattle': for (i = 0; i < 4; i++) noise(0.03, 'bandpass', 1400 + i * 200, 2, 0.05, 0, t0 + i * 0.06, 0.2); break;
+      case 'ratchet': for (i = 0; i < 3; i++) noise(0.018, 'highpass', 2600, 0.7, 0.07, 0.1, t0 + i * 0.05, 0.15);
+        tone('triangle', 900 + (v || 1) * 90, 1000 + (v || 1) * 90, 0.06, 0.04, 0.1, t0 + 0.15, 0.2); break;
+      case 'boing': boing(t0, 180, 620, 0.9, 0.13); noise(0.08, 'highpass', 2000, 0.7, 0.05, 0, t0, 0.3); break;
+      case 'clank': noise(0.08, 'bandpass', 1600, 3, 0.09, 0, t0, 0.4); tone('triangle', 820, 760, 0.3, 0.05, 0, t0, 0.5); break;
+      case 'bounce': boing(t0, 260, 420, 0.25, 0.06 * (v || 1)); break;
+      case 'clunkSoft': tone('sine', 180, 120, 0.15, 0.08 * (v || 1), 0, t0, 0.3); noise(0.04, 'bandpass', 1200, 2, 0.05 * (v || 1), 0, t0, 0.3); break;
+      case 'hop': boing(t0, 300, 900, 0.5, 0.07); break;
+      case 'puff': noise(0.45, 'lowpass', 900, 0.6, 0.06, 0, t0, 0.3); tone('sine', 200, 140, 0.2, 0.04, 0, t0, 0.2); break;
+      case 'stall': tone('sine', 300, 160, 0.4, 0.06, 0, t0, 0.3); noise(0.6, 'lowpass', 800, 0.6, 0.06, 0, t0 + 0.15, 0.3); break;
+      case 'wind-down': for (i = 0; i < 6; i++) tone('sine', 700 - i * 80, 650 - i * 80, 0.18, 0.03, 0, t0 + i * (0.12 + i * 0.05), 0.4); break;
+      case 'tilt': tone('triangle', 300, 220, 0.3, 0.06, 0, t0, 0.3); noise(0.15, 'bandpass', 700, 1.5, 0.08, 0, t0, 0.3); break;
+      case 'fixed': noise(0.02, 'highpass', 3000, 0.7, 0.08, 0, t0, 0.3); play('n2', 1, 0.2, 0, 0.6, t0 + 0.05); play('n4', 1, 0.2, 0, 0.6, t0 + 0.17); play('n5', 1, 0.22, 0, 0.6, t0 + 0.29); break;
+      case 'knock': knock(t0, v || 1, 0); knock(t0 + 0.13, (v || 1) * 0.8, 0); break;
+      case 'turn': tone('sine', 400, 900, 0.18, 0.05, 0, t0, 0.3); play('n5', 1.5, 0.12, 0, 0.5, t0 + 0.12); break;
+      case 'boop': tone('sine', 500 + Math.random() * 200, 800, 0.12, 0.05, 0, t0, 0.2); break;
+      case 'recall': for (i = 0; i < 3; i++) tone('sine', 700 - i * 120, 500 - i * 100, 0.12, 0.04, -0.4, t0 + i * 0.1, 0.2); break;
+      case 'click': noise(0.012, 'highpass', 3200, 0.7, 0.05, 0.05, t0, 0.1); break;
+      case 'ding': play('n5', 1, 0.14, 0.2, 0.6); break;
+      case 'bigbell': play('big', 1, 0.45, 0, 0.9); break;
+      case 'cool': noise(0.5, 'bandpass', 1500, 0.6, 0.05, 0, t0, 0.2); break;
+      case 'overheat': noise(1.2, 'highpass', 1800, 0.5, 0.05, 0, t0, 0.3); tone('sine', 520, 300, 0.6, 0.04, 0, t0 + 0.1, 0.3); break;
+      case 'dizzy': for (i = 0; i < 8; i++) tone('sine', 900 - i * 60 + (i & 1) * 120, 850 - i * 60, 0.12, 0.035, (i & 1) ? -0.5 : 0.5, t0 + i * 0.1, 0.3); break;
+      case 'great': for (i = 0; i < 6; i++) play('n' + i, 1, 0.2, (i - 2.5) * 0.15, 0.7, t0 + i * 0.07); for (i = 0; i < 6; i++) play('n' + (5 - i), 2, 0.1, 0, 0.7, t0 + 0.5 + i * 0.07); noise(0.3, 'highpass', 4000, 0.7, 0.04, 0, t0, 0.4); break;
+      case 'wah': trumpet([392, 466], 0.25, t0); trumpet([370, 440], 0.6, t0 + 0.28); break;
+      case 'medal': play('n3', 2, 0.1, 0, 0.6, t0); play('n5', 2, 0.1, 0, 0.6, t0 + 0.09); break;
+      case 'creak': door(0.5, t0); break;
+      case 'yawn': tone('sine', 350, 500, 0.4, 0.03, 0, t0, 0.3); tone('sine', 500, 260, 0.7, 0.03, 0, t0 + 0.4, 0.3); break;
+      case 'bark': bark(t0, (Math.random() - 0.5) * 0.6); break;
+      case 'pop': tone('sine', 300, 900, 0.08, 0.07, 0, t0, 0.2); break;
+      case 'question': tone('sine', 500, 520, 0.12, 0.05, 0, t0, 0.3); tone('sine', 560, 820, 0.22, 0.05, 0, t0 + 0.16, 0.3); break;
+      case 'oops-tr': trumpet([392, 415], 0.3, t0); trumpet([370, 392], 0.5, t0 + 0.32); break;
+      case 'scurry': for (i = 0; i < 12; i++) noise(0.02, 'bandpass', 1800 + (i % 3) * 300, 2, 0.04, (i & 1) ? -0.3 : 0.3, t0 + i * 0.07, 0.1); break;
+      case 'bonk': boing(t0, 150, 300, 0.5, 0.12); noise(0.06, 'lowpass', 600, 0.8, 0.1, 0, t0, 0.3); break;
+      case 'twinkle': for (i = 0; i < 8; i++) play('n' + [0, 2, 4, 5, 3, 5, 4, 5][i], 2, 0.1, (i & 1) ? -0.4 : 0.4, 0.8, t0 + i * 0.09); play('big', 1, 0.3, 0, 0.9, t0); break;
+      case 'sparkle': for (i = 0; i < 5; i++) play('n' + (1 + Math.floor(Math.random() * 5)), 2, 0.07, (Math.random() - 0.5), 0.8, t0 + i * 0.06); break;
+    }
+  };
 })(window);

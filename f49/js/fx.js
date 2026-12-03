@@ -182,9 +182,9 @@
   FX.reset = function () { found = {}; save(); };
 
   function slot(i, s) {
-    var per = Math.max(7, Math.floor((L.W * 0.5) / (s * 1.3)));
+    var per = 11;
     var r = Math.floor(i / per), c = i % per;
-    return { x: s * 0.9 + c * s * 1.3, y: s * 0.9 + r * s * 1.3 };
+    return { x: s * 1.6 + c * s * 2.35, y: s * 1.6 + r * s * 2.35 };
   }
   /* メダルの絵（半径1の中に白い記号） */
   function glyph(ctx, id) {
@@ -251,13 +251,13 @@
   }
   /* 画面の座標で描く */
   FX.drawMedals = function (ctx, dt) {
-    var s = Math.max(10, Math.min(L.W, L.H) * 0.019), i, sl;
+    var s = Math.max(9, Math.min(L.W, L.H) * 0.016), i, sl;
     for (i = 0; i < IDS.length; i++) {
       sl = slot(i, s);
       var flying = false;
       for (var f = 0; f < fly.length; f++) if (fly[f].id === IDS[i] && !fly[f].again) flying = true;
       if (found[IDS[i]] && !flying) medal(ctx, IDS[i], sl.x, sl.y, s, 0.92);
-      else { ctx.beginPath(); ctx.arc(sl.x, sl.y, s * 0.8, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      else { ctx.beginPath(); ctx.arc(sl.x, sl.y, s * 0.55, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); }
     }
     for (i = fly.length - 1; i >= 0; i--) {
       var o = fly[i]; o.t += dt;
@@ -269,10 +269,10 @@
         if (o.t > 0.6) fly.splice(i, 1);
         continue;
       }
-      var T1 = 1.1, T2 = 2.0, x, y, sc;
+      var T1 = 0.9, T2 = 1.7, x, y, sc;
       if (o.t < T1) {
-        var u = U.easeOutBack(o.t / 0.5, 1.6);
-        x = o.x; y = o.y - s * 2.5 * U.easeOut(o.t / T1); sc = s * 2.6 * u;
+        var u = U.easeOutBack(o.t / 0.45, 1.6);
+        x = o.x; y = o.y - s * 2.5 * U.easeOut(o.t / T1); sc = s * 2.0 * u;
         /* まわりのきらきら */
         ctx.save(); ctx.translate(x, y); ctx.rotate(o.t * 2);
         for (var k = 0; k < 8; k++) {
@@ -284,7 +284,7 @@
       } else {
         var v = U.easeInOut((o.t - T1) / (T2 - T1));
         var x0 = o.x, y0 = o.y - s * 2.5;
-        x = U.lerp(x0, sl.x, v); y = U.lerp(y0, sl.y, v) - Math.sin(v * PI) * s * 3; sc = U.lerp(s * 2.6, s, v);
+        x = U.lerp(x0, sl.x, v); y = U.lerp(y0, sl.y, v) - Math.sin(v * PI) * s * 3; sc = U.lerp(s * 2.0, s, v);
       }
       medal(ctx, o.id, x, y, sc, 1);
       if (o.t > T2) fly.splice(i, 1);
