@@ -661,6 +661,19 @@
       else ctx.drawImage(puffSp, tmp.sx - r, tmp.sy - r, r * 2, r * 2);
     }
     ctx.globalAlpha = 1;
+    /* 曲がった門：上でお星さまがくるくる（さわってなおしてね） */
+    [D.gates.low, D.gates.up].forEach(function (gt) {
+      if (gt.bent <= 0.04) return;
+      var gp = G.gatePos(gt);
+      cam.proj(gp[0], gp[1] + 2.5, gp[2], tmp);
+      if (tmp.z < 2) return;
+      var R0 = Math.max(30, 4.5 * tmp.s), n = gt.bent > 0.5 ? 3 : 2;
+      for (var k = 0; k < n; k++) {
+        var a = G.t * 2.6 + k * U.TAU / n;
+        star(ctx, tmp.sx + Math.cos(a) * R0, tmp.sy - R0 * 0.3 + Math.sin(a) * R0 * 0.35, Math.max(10, 1.5 * tmp.s), 0.95, '#ffd84a');
+      }
+      ctx.globalAlpha = 1;
+    });
     /* 熱い機械室のランプ（ゆっくり点滅） */
     [D.gates.low, D.gates.up].forEach(function (gt) {
       if (gt.hot <= 0) return;
