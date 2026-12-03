@@ -92,6 +92,8 @@
 
   function Cloud(o) {
     this.kind = o.kind; this.x = o.x; this.y = o.y; this.z = o.z; this.wm = o.wm; this.hm = o.hm;
+    /* 遊べる雲：'grey'（あめ雲）'white'（わた雲）'pink'（夕やけ雲） */
+    this.play = o.play || ''; this.pop = 0; this.rain = o.play === 'grey' ? 0.22 : 0; this.vx = 0; this.fa = 1; this.inP = 0;
     var sw = o.kind === 'cu' ? 224 : o.kind === 'sc' ? 320 : 288, sh = o.kind === 'cu' ? 112 : o.kind === 'sc' ? 96 : 56;
     this.sw = sw; this.sh = sh;
     this.den = makeShape(o.kind, sw, sh, o.seed);
@@ -136,6 +138,29 @@
     add('ci', 20 * D, 28000, 6800, 17000, 2200);
     add('ci', 75 * D, 26000, 7200, 16000, 2000);
     add('sc', 110 * D, 16000, 2000, 5200, 1000);
+    /* 遊べる雲（飛び立ったあと、さわると飛行機がくぐりにいく）。場所は placePlay で決める */
+    CL.play = {};
+    var pk = [['grey', 560, 250], ['white', 620, 290], ['pink', 700, 300]];
+    for (i = 0; i < pk.length; i++) {
+      var c = new Cloud({ kind: 'cu', x: 0, y: 0, z: 0, wm: pk[i][1], hm: pk[i][2], seed: 7100 + i * 977, play: pk[i][0] });
+      L.push(c); CL.play[pk[i][0]] = c;
+    }
+    CL.placePlay(-1, -520);
+  };
+
+  /* 遊べる雲を、飛び立つ向き（dir：-1 西へ・+1 東へ）と、離陸のあたり x0 から決めた場所におく */
+  CL.placePlay = function (dir, x0, fadeIn) {
+    var P = CL.play, z0 = 205;
+    /* [方位（飛ぶ向きから右へ＋）、きょり、高さ] */
+    var spec = dir < 0 ? { grey: [28, 1500, 130], white: [-6, 2350, 300], pink: [-30, 3000, 470] }
+      : { grey: [24, 1700, 150], white: [-8, 2500, 320], pink: [-30, 3100, 460] };
+    var h0 = dir < 0 ? -90 * D : 90 * D;
+    for (var k in spec) {
+      var c = P[k], sp = spec[k], az = h0 + sp[0] * D;
+      c.x = x0 + Math.sin(az) * sp[1]; c.z = z0 + Math.cos(az) * sp[1]; c.y = sp[2];
+      c.pop = 0; c.vx = 0; c.inP = 0; c.rain = k === 'grey' ? 0.22 : 0;
+      c.fa = fadeIn ? 0 : 1; c.age = 99;
+    }
   };
 
   /* 雲の色：日の当たる色・かげの色 */
@@ -164,6 +189,11 @@
     var front = 1 - back;
     var d = c.img.data, den = c.den, tl = c.tl, tr = c.tr, tb = c.tb, gx = c.gx, gy = c.gy, pf = c.pf, n = c.sw * c.sh, k = 0;
     var dk = c.kind === 'ci' ? 0.75 : 1;
+    /* 遊べる雲の色：あめ雲は暗い灰色、わた雲は明るく、夕やけ雲はもも色に */
+    var sk = 1, ak = [1, 1, 1], sc = [1, 1, 1];
+    if (c.play === 'grey') { sk = 0.5; ak = [0.82, 0.86, 0.98]; sc = [0.85, 0.95, 1.1]; dk = 1.15; }
+    else if (c.play === 'white') { sk = 1.25; ak = [1.15, 1.15, 1.2]; sc = [0.9, 1.08, 1.25]; }
+    else if (c.play === 'pink') { sk = 1.3; ak = [1.1, 0.95, 1.05]; sc = [1.05, 0.82, 1.0]; }
     /* 光の来る向き（絵の上で。y は下が＋） */
     var lx = U.clamp(side * 1.2, -0.8, 0.8) * (1 - back * 0.5), ly = 0.75;
     var ll = Math.sqrt(lx * lx + ly * ly); lx /= ll; ly /= ll;
@@ -181,7 +211,8 @@
       var s = lb * (0.45 + 0.5 * back) + l * 0.2 + (0.3 + 0.7 * rel) * (0.42 - 0.25 * back) + front * 0.15 + rim;
       s *= 0.78 + 0.4 * (pf[i] + 0.5) * (0.5 + 0.5 * a);
       if (s < 0) s = 0;
-      var cr = ambC[0] + sunC[0] * s, cg = ambC[1] + sunC[1] * s, cb = ambC[2] + sunC[2] * s;
+      s *= sk;
+      var cr = ambC[0] * ak[0] + sunC[0] * s * sc[0], cg = ambC[1] * ak[1] + sunC[1] * s * sc[1], cb = ambC[2] * ak[2] + sunC[2] * s * sc[2];
       cr += (hazC[0] - cr) * haze; cg += (hazC[1] - cg) * haze; cb += (hazC[2] - cb) * haze;
       tmp[0] = cr; tmp[1] = cg; tmp[2] = cb;
       var t = U.tone(tmp);
@@ -196,7 +227,12 @@
   var rr = 0;
   CL.update = function (dt, n) {
     var L = CL.list;
-    for (var i = 0; i < L.length; i++) { L[i].x += 7 * dt; L[i].age += dt; }
+    for (var i = 0; i < L.length; i++) {
+      var c = L[i];
+      c.x += (7 + c.vx) * dt; c.age += dt;
+      if (c.fa < 1) c.fa = Math.min(1, c.fa + dt / 3);
+      if (c.pop > 0) c.pop += dt;
+    }
     for (var j = 0; j < n; j++) { rr = (rr + 1) % L.length; if (L[rr].age > 0.6) { bake(L[rr]); L[rr].age = 0; } }
   };
 
@@ -222,19 +258,92 @@
     for (var i = 0; i < vis.length; i++) {
       var c = vis[i];
       if (c.d <= farThan || c.d > nearThan) continue;
-      ctx.drawImage(c.cv, c.sx - c.w * 0.5, c.sy - c.h * 0.5, c.w, c.h);
+      if (c.fa < 1) ctx.globalAlpha = c.fa;
+      if (c.pop > 0) drawPop(ctx, c);
+      else ctx.drawImage(c.cv, c.sx - c.w * 0.5, c.sy - c.h * 0.5, c.w, c.h);
+      ctx.globalAlpha = 1;
     }
+  };
+  /* わた雲が、ぽこん・ぽこん・ぽこんと3つに分かれる */
+  var POP = [[-0.42, 0.06, 0.58], [0.4, 0.1, 0.55], [0.02, -0.3, 0.5]];
+  function drawPop(ctx, c) {
+    var k = U.easeOut(c.pop / 2.2), a0 = ctx.globalAlpha;
+    /* はじめに、もとの形がふくらんで消える */
+    if (k < 1) {
+      var sc0 = 1 + 0.18 * k;
+      ctx.globalAlpha = a0 * (1 - k);
+      ctx.drawImage(c.cv, c.sx - c.w * 0.5 * sc0, c.sy - c.h * 0.5 * sc0, c.w * sc0, c.h * sc0);
+    }
+    for (var i = 0; i < 3; i++) {
+      var q = POP[i], sc = q[2] * (0.6 + 0.4 * k), bob = Math.sin(c.pop * 1.3 + i * 2) * 0.02 * c.h;
+      ctx.globalAlpha = a0 * Math.min(1, k * 1.6);
+      ctx.drawImage(c.cv, c.sx + q[0] * c.w * k - c.w * 0.5 * sc, c.sy + q[1] * c.h * k * 1.6 - c.h * 0.5 * sc + bob, c.w * sc, c.h * sc);
+    }
+    ctx.globalAlpha = a0;
+  }
+
+  /* あめ雲の下の雨（たてのすじ）。k：強さ。風で少しななめに */
+  var rp = {}, rq = {};
+  CL.drawRain = function (ctx, t, windV) {
+    var c = CL.play && CL.play.grey;
+    if (!c || c.rain < 0.02) return;
+    cam.proj(c.x, c.y + c.hm * 0.28, c.z, rp);
+    cam.proj(c.x, 0, c.z, rq);
+    if (rp.s <= 0 || rq.s <= 0) return;
+    var w = c.wm * 0.5 * rp.s, top = rp.y, bot = Math.max(rq.y, top + 4), hgt = bot - top;
+    if (rp.x + w < 0 || rp.x - w > cam.W || bot < 0 || top > cam.H) return;
+    var k = Math.min(1.6, c.rain) * c.fa, P = SK.pal;
+    var col = U.tone(U.mix3(U.scale3(P.ambTop, 1.1), [0.75, 0.8, 0.9], 0.4));
+    /* うすい雨のカーテン */
+    var gr = ctx.createLinearGradient(0, top, 0, bot);
+    gr.addColorStop(0, U.css(col, 0.2 * Math.min(1, k)));
+    gr.addColorStop(1, U.css(col, 0.04 * Math.min(1, k)));
+    ctx.fillStyle = gr;
+    var sl = U.clamp(windV / 25, -0.4, 0.5) * hgt * 0.25;
+    ctx.beginPath();
+    ctx.moveTo(rp.x - w * 0.8, top); ctx.lineTo(rp.x + w * 0.8, top);
+    ctx.lineTo(rp.x + w * 0.95 + sl, bot); ctx.lineTo(rp.x - w * 0.95 + sl, bot); ctx.closePath(); ctx.fill();
+    /* 雨のすじ */
+    var n = Math.round(14 + 46 * Math.min(1, k)), len = Math.max(3, hgt * 0.06);
+    ctx.strokeStyle = U.css(U.tone(U.scale3(col, 1.15)), 0.32 * Math.min(1, k * 1.3));
+    ctx.lineWidth = Math.max(0.7, Math.min(1.6, rp.s * 1.2));
+    ctx.beginPath();
+    for (var i = 0; i < n; i++) {
+      var fx = (Math.sin(i * 12.9898) * 43758.5453) % 1; fx = fx < 0 ? fx + 1 : fx;
+      var ph = ((t * (0.9 + 0.3 * ((i * 7) % 5) / 5) + i * 0.137) % 1);
+      var yy = top + ph * hgt, xx = rp.x + (fx - 0.5) * 1.8 * w * (0.85 + 0.15 * ph) + sl * ph;
+      ctx.moveTo(xx, yy); ctx.lineTo(xx + sl / hgt * len, yy + len);
+    }
+    ctx.stroke();
   };
   /* 点 (x,y,z) がどれだけ雲にかくれているか（0..1）：飛行機が雲に入るとき */
   CL.cover = function (x, y, z) {
     var best = 0, L = CL.list;
     for (var i = 0; i < L.length; i++) {
       var c = L[i];
-      if (c.kind === 'ci') continue;
-      var dx = (x - c.x) / (c.wm * 0.45), dy = (y - (c.y + c.hm * 0.45)) / (c.hm * 0.5), dz = (z - c.z) / (c.wm * 0.3);
-      var q = 1 - (dx * dx + dy * dy + dz * dz);
+      if (c.kind === 'ci' || c.pop > 0) continue;
+      var q = inside(c, x, y, z);
       if (q > best) best = q;
     }
     return U.sat(best * 2.5);
+  };
+  function inside(c, x, y, z) {
+    /* 遊べる雲は、通りぬけやすいように少し大きめに */
+    var e = c.play ? 1.25 : 1;
+    var dx = (x - c.x) / (c.wm * 0.45 * e), dy = (y - (c.y + c.hm * 0.45)) / (c.hm * 0.5 * e), dz = (z - c.z) / (c.wm * 0.3 * e);
+    return 1 - (dx * dx + dy * dy + dz * dz);
+  }
+  CL.coverOne = function (c, x, y, z) { return U.sat(inside(c, x, y, z) * 2.5); };
+  /* 画面の点 (x,y) にある遊べる雲 */
+  CL.hitPlay = function (x, y) {
+    var best = null, bd = 1e9;
+    for (var i = 0; i < vis.length; i++) {
+      var c = vis[i];
+      if (!c.play || c.fa < 0.5) continue;
+      var rx = Math.max(60, c.w * (c.pop > 0 ? 0.75 : 0.42)), ry = Math.max(50, c.h * 0.45);
+      var dx = (x - c.sx) / rx, dy = (y - c.sy) / ry, d = dx * dx + dy * dy;
+      if (d < 1 && d < bd) { bd = d; best = c; }
+    }
+    return best;
   };
 })(window);

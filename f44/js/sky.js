@@ -171,6 +171,58 @@
   };
   SK.sunScreen = function (out) { return cam.dirToScreen(SK.sunAz, SK.sunEl, out); };
 
+  /* ---------- 虹：太陽と反対の点を中心に、半径42度（外が赤・内がむらさき）。dbl なら外側にうすい2本目 ---------- */
+  var RB = [[0.62, 0.3, 0.95], [0.3, 0.42, 1.0], [0.25, 0.85, 0.95], [0.35, 0.95, 0.35], [1.0, 0.92, 0.3], [1.0, 0.55, 0.15], [1.0, 0.2, 0.18]];
+  var rbp = {}, rbq = {};
+  SK.drawRainbow = function (ctx, k, dbl) {
+    if (k < 0.01) return;
+    var A0 = -SK.dir[0], A1 = -SK.dir[1], A2 = -SK.dir[2];
+    /* 横の軸 e1 と、上向きの軸 e2 */
+    var e1x = A2, e1z = -A0, l1 = Math.sqrt(e1x * e1x + e1z * e1z) || 1; e1x /= l1; e1z /= l1;
+    var e2x = -e1z * A1, e2y = e1z * A0 - e1x * A2, e2z = e1x * A1;
+    var l2 = Math.sqrt(e2x * e2x + e2y * e2y + e2z * e2z) || 1; e2x /= l2; e2y /= l2; e2z /= l2;
+    if (e2y < 0) { e2x = -e2x; e2y = -e2y; e2z = -e2z; }
+    var bw = Math.max(1.2, cam.f * Math.tan(0.36 * D));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = bw * 1.25;
+    for (var bow = 0; bow < (dbl ? 2 : 1); bow++) {
+      for (var b = 0; b < RB.length; b++) {
+        /* 1本目：内側むらさき 40.4° → 外側赤 42.3°。2本目は色の順が逆で、うすい */
+        var rad = bow === 0 ? 40.4 + b * 0.32 : 52.6 - b * 0.36, rho = rad * D, cr = Math.cos(rho), sr = Math.sin(rho);
+        var aBase = (bow === 0 ? 0.22 : 0.09) * k * (b === 3 ? 0.85 : 1);
+        ctx.strokeStyle = U.css(RB[b]);
+        var px = 0, py = 0, has = false;
+        for (var ph = -96; ph <= 96; ph += 4) {
+          var p = ph * D, sp = Math.sin(p), cp = Math.cos(p);
+          var dx = A0 * cr + (e1x * sp + e2x * cp) * sr, dy = A1 * cr + (e2y * cp) * sr, dz = A2 * cr + (e1z * sp + e2z * cp) * sr;
+          cam.proj(cam.x + dx * 1e4, cam.y + dy * 1e4, cam.z + dz * 1e4, rbp);
+          var ok = rbp.s > 0;
+          /* 地平線の近くで、すっと消える */
+          var fade = U.sstep(-0.01, 0.07, dy);
+          if (ok && has && fade > 0.01) {
+            ctx.globalAlpha = aBase * fade;
+            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(rbp.x, rbp.y); ctx.stroke();
+          }
+          px = rbp.x; py = rbp.y; has = ok;
+        }
+      }
+    }
+    /* 虹の内側は、空が少し明るい */
+    cam.proj(cam.x + A0 * 1e4, cam.y + A1 * 1e4, cam.z + A2 * 1e4, rbq);
+    if (rbq.s > 0) {
+      var R = cam.f * Math.tan(40 * D);
+      var gr = ctx.createRadialGradient(rbq.x, rbq.y, R * 0.55, rbq.x, rbq.y, R);
+      gr.addColorStop(0, 'rgba(255,250,240,0)');
+      gr.addColorStop(0.9, 'rgba(255,250,240,' + (0.05 * k).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(255,250,240,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(rbq.x, rbq.y, R, Math.PI, 0); ctx.fill();
+    }
+    ctx.restore();
+  };
+
   /* ---------- 星と宵の明星 ---------- */
   var stars = [];
   (function () {
