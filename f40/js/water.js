@@ -30,6 +30,7 @@
     }
   }
 
+  WT.isWater = (y) => y >= yW + 2;
   /* さわったところの波紋 */
   WT.ripple = function (x, y, t) {
     if (y < yW + 2) return false;

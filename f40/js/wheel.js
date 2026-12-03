@@ -82,7 +82,7 @@
   /* ---------- ゴンドラ ---------- */
   const GCOL = [[232, 70, 62], [246, 156, 46], [244, 208, 60], [92, 190, 92], [44, 178, 176], [62, 126, 216], [146, 92, 204], [236, 110, 168]];
   const gond = [];
-  for (let i = 0; i < NG; i++) gond.push({ c: i % 8, a: 0, v: 0, lit: 0, litT: -1, flash: 0, th: 0 });
+  for (let i = 0; i < NG; i++) gond.push({ c: i % 8, a: 0, v: 0, lit: 0, litT: -1, flash: 0, th: 0, wob: 0, tilt: 0, tiltT: 0 });
   WH.gond = gond;
   let gk = 10, spr = [], sprS = -1, sprG = -1;
   const GW = 3.5, GHt = 4.1, GPX = 1.75, GPY = 0.18;
@@ -189,17 +189,27 @@
       const ax = -Math.sin(th) * at - Math.cos(th) * ac, ay = Math.cos(th) * at - Math.sin(th) * ac;
       /* そよ風 */
       const wind = 0.05 * (U.noise(windT * 0.35 + i * 3.7, 1.3) - 0.5);
-      const acc = (-ax * Math.cos(G.a) - (9.8 + ay) * Math.sin(G.a)) / Lp + wind - damp * G.v;
+      let acc = (-ax * Math.cos(G.a) - (9.8 + ay) * Math.sin(G.a)) / Lp + wind - damp * G.v;
+      /* ゆれが止まらないゴンドラ（安全停止のとき）：ゆれの大きさを保つ */
+      if (G.wob > 0) {
+        const amp = 0.36 * G.wob, w0 = 2.16, E = G.a * G.a + (G.v / w0) * (G.v / w0);
+        acc += damp * G.v + 1.6 * (amp * amp - E) / (amp * amp) * G.v;
+        if (E < 0.0004) G.v += 0.3;
+      }
       G.v += acc * dt; G.a += G.v * dt;
+      /* 大きくゆれすぎない（ゴンドラがひっくり返らない） */
+      if (G.a > 1.0) { G.a = 1.0; G.v = -Math.abs(G.v) * 0.3; } else if (G.a < -1.0) { G.a = -1.0; G.v = Math.abs(G.v) * 0.3; }
+      G.tilt += (G.tiltT - G.tilt) * Math.min(1, dt * (G.tiltT ? 2.5 : 5));
       if (G.flash > 0) G.flash = Math.max(0, G.flash - dt * 1.2);
     }
   };
   WH.push = function (i, k) { gond[i].v += k; };
 
   /* さわった場所にいちばん近いゴンドラ */
-  WH.nearest = function (sx, sy) {
+  WH.nearest = function (sx, sy, filter) {
     let best = -1, bd = 1e18;
     for (let i = 0; i < NG; i++) {
+      if (filter && !filter(gond[i])) continue;
       const dx = GP.x[i] - sx, dy = GP.y[i] + GP.s[i] * 2 - sy, d = dx * dx + dy * dy;
       if (d < bd) { bd = d; best = i; }
     }
@@ -213,6 +223,33 @@
     ctx.stroke();
   };
   WH.hub = function () { Pr(0, 0, -HUB); return { x: o.x, y: o.y, s: o.s, r: R * o.s }; };
+  /* 観覧車の面の上の点（半径の割合 fr、角度 th） */
+  WH.pt = function (fr, th) { Pr(R * fr, th, -RIM - 0.3); return { x: o.x, y: o.y, s: o.s }; };
+  /* ゴンドラの画面の位置（つり下げの軸と、箱のまんなか） */
+  WH.gpos = function (i) { const s = GP.s[i]; return { x: GP.x[i], y: GP.y[i], s: s, cx: GP.x[i] - Math.sin(gond[i].a * 0.9 + gond[i].tilt) * s * 2, cy: GP.y[i] + Math.cos(gond[i].a * 0.9 + gond[i].tilt) * s * 2 }; };
+  /* いちばん上（下）に近いゴンドラと、上までの角度 */
+  WH.topIdx = function () {
+    let best = 0, bo = 9;
+    for (let i = 0; i < NG; i++) { const d = U.adiff(WH.angle + i * U.TAU / NG, Math.PI / 2); if (Math.abs(d) < Math.abs(bo)) { bo = d; best = i; } }
+    return { i: best, off: bo };
+  };
+  WH.bottomIdx = function () {
+    let best = 0, bo = 9;
+    for (let i = 0; i < NG; i++) { const d = Math.abs(U.adiff(WH.angle + i * U.TAU / NG, -Math.PI / 2)); if (d < bo) { bo = d; best = i; } }
+    return best;
+  };
+  /* さわった場所が、明かりの8つの区画のどれか */
+  WH.sectorAt = function (sx, sy) {
+    const hb = WH.hub(), th = Math.atan2(-(sy - hb.y), sx - hb.x);
+    return Math.floor(U.fract((th - WH.angle) / U.TAU) * 8) % 8;
+  };
+  /* 乗り場のランプ（さわれる所） */
+  WH.lamp = { x: -999, y: -999, s: 1, push: -9, shake: -9, mode: 'green', box: [0, 0, 0, 0] };
+  WH.stationHit = function (sx, sy) {
+    const L = WH.lamp, r = Math.max(46, 2.6 * L.s), b = L.box;
+    if (Math.hypot(sx - L.x, sy - L.y) < r || Math.hypot(sx - L.hx, sy - L.hy) < r) return true;
+    return sx > b[0] - 8 && sx < b[2] + 8 && sy > b[1] - 8 && sy < b[3] + 6;
+  };
 
   /* ---------- 線をまとめて描く ---------- */
   let simple = false;
@@ -386,7 +423,8 @@
     ctx.fillStyle = cF(deck, 0.9);
     for (let i = 0; i < 5; i++) box(ctx, 8.5 + i * 0.7, 9.2 + i * 0.7, 0, 1.35 - i * 0.27, -4.2, -1.2, cF(deck, 0.95 - i * 0.02), cS(deck), null);
     /* 切符売り場の建物（左） */
-    box(ctx, -16.5, -8.8, 0, 3.6, -4.2, 3.0, cF(wall), cS(wall), null);
+    const bq = box(ctx, -16.5, -8.8, 0, 3.6, -4.2, 3.0, cF(wall), cS(wall), null);
+    WH.lamp.box = [Math.min(bq.A[0], bq.D[0]), Math.min(bq.C[1], bq.D[1]) - 0.6 * (bq.A[1] - bq.D[1]) / 3.6, Math.max(bq.B[0], bq.C[0]), Math.max(bq.A[1], bq.B[1])];
     /* 屋根 */
     box(ctx, -17.1, -8.3, 3.6, 4.15, -4.8, 3.4, cF(roof), cS(roof), null);
     /* 窓（夜は明るい） */
@@ -409,6 +447,52 @@
     }
   }
 
+  /* ---------- 乗り場の操作ランプ（信号のような柱と、大きなボタン） ---------- */
+  const LAMPC = { green: [90, 232, 120], yellow: [255, 206, 60], ready: [110, 255, 150], orange: [255, 150, 64], off: [130, 150, 255] };
+  function drawLamp(ctx, gctx, gs, t) {
+    const L = WH.lamp, Gm = KR.game;
+    let mode = 'green', col, k = 1;
+    const F = Gm && Gm.fail;
+    if (F && F.type === 'safety') mode = F.ready ? 'ready' : 'yellow';
+    else if (F) mode = 'orange';
+    else if (Gm && Gm.lightsOff) mode = 'off';
+    else if (Gm && Gm.lightsT >= 0 && Gm.phase !== 'turn') mode = 'night';
+    else if (Gm && Gm.zone === 2) mode = 'yellow';
+    L.mode = mode;
+    if (mode === 'night') col = U.hsv(t * 0.08, 0.55, 1);
+    else col = LAMPC[mode];
+    if (mode === 'yellow' && F) k = 0.35 + 0.65 * (Math.sin(t * 6.3) > 0 ? 1 : 0);
+    else if (mode === 'yellow') k = 0.7 + 0.3 * Math.sin(t * 5);
+    else if (mode === 'ready') k = 0.6 + 0.4 * Math.sin(t * 9);
+    else if (mode === 'orange') k = 0.45 + 0.55 * (Math.sin(t * 3.5) > 0 ? 1 : 0);
+    const sh = t - L.shake < 0.6 ? Math.sin(t * 45) * 3 * (1 - (t - L.shake) / 0.6) : 0;
+    const pushK = U.clamp(1 - (t - L.push) / 0.3, 0, 1);
+    P(-7.4, 0, -5.6); const bx = o.x + sh, by = o.y, s = o.s;
+    L.s = s;
+    /* 柱 */
+    ctx.fillStyle = U.rgb(shade([0.3, 0.32, 0.36], 0.5));
+    ctx.fillRect(bx - 0.12 * s, by - 6.2 * s, 0.24 * s, 6.2 * s);
+    /* ボタンの箱 */
+    ctx.fillStyle = U.rgb(shade([0.92, 0.9, 0.84], 0.6));
+    rr(ctx, bx - 0.55 * s, by - 2.1 * s, 1.1 * s, 1.0 * s, 0.15 * s); ctx.fill();
+    ctx.fillStyle = U.rgb(U.mix(shade([0.85, 0.22, 0.2], 0.6), [255, 120, 110], pushK * 0.6));
+    ctx.beginPath(); ctx.arc(bx, by - (1.6 - 0.05 * pushK) * s, 0.3 * s, 0, U.TAU); ctx.fill();
+    /* ランプ（まるい頭） */
+    const hy = by - 6.9 * s, hr = 1.05 * s;
+    ctx.fillStyle = U.rgb(shade([0.25, 0.27, 0.3], 0.5));
+    ctx.beginPath(); ctx.arc(bx, hy, hr * 1.25, 0, U.TAU); ctx.fill();
+    /* ひさし */
+    ctx.beginPath(); ctx.ellipse(bx, hy - hr * 0.95, hr * 1.4, hr * 0.32, 0, Math.PI, U.TAU); ctx.fill();
+    const lc = U.mix(U.mul(col, 0.35), col, k);
+    ctx.fillStyle = U.rgb(U.mix(lc, [255, 255, 255], 0.25 * k));
+    ctx.beginPath(); ctx.arc(bx, hy, hr, 0, U.TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.35 * k).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(bx - hr * 0.3, hy - hr * 0.3, hr * 0.32, 0, U.TAU); ctx.fill();
+    gctx.fillStyle = U.rgb(col, 0.5 * k);
+    gctx.beginPath(); gctx.arc(bx * gs, hy * gs, hr * 2.6 * gs + 1, 0, U.TAU); gctx.fill();
+    L.x = bx; L.y = by - 4 * s; L.hx = bx; L.hy = hy; L.hr = hr; L.col = col; L.k = k;
+  }
+
   /* ---------- 夜の明かり ---------- */
   const PAL = [[255, 46, 70], [255, 140, 26], [255, 222, 46], [70, 240, 90], [40, 220, 255], [60, 100, 255], [160, 80, 255], [255, 70, 210], [255, 150, 200], [255, 255, 255], [255, 206, 140], [170, 220, 255]];
   const NC = PAL.length, NLV = 5;
@@ -416,7 +500,7 @@
   const buckets = [], gbuckets = [];
   for (let i = 0; i < NC * NLV; i++) { buckets.push([]); gbuckets.push([]); }
   const LV = [0, 0.25, 0.5, 0.75, 1];
-  WH.lights = { on: 0, t0: -1, pat: 0, patT: 0, next: 1, wipe: 1, waves: [] };
+  WH.lights = { on: 0, t0: -1, pat: 0, patT: 0, next: 1, wipe: 1, waves: [], grade: 'norm', dark: null, wake: [], offK: 1, offT: 1 };
   const RB = [0, 1, 2, 3, 4, 5, 6, 7];
   /* 模様：色の番号と明るさ（0〜4）を返す。f：角度（0〜1、観覧車と一緒に回る）、r：半径の割合 */
   const out = { c: 0, l: 0 };
@@ -458,10 +542,18 @@
     return d < 0.18 ? 2 : 1; /* 2：点いた瞬間の白い光 */
   }
   function evalLight(f, r, t, id, fTop, sideK) {
-    const Ls = WH.lights, T = t - Ls.t0;
+    const Ls = WH.lights, T = (t - Ls.t0) * (Ls.grade === 'big' ? 1.7 : 1);
     const on = onLevel(T, r, fTop);
     if (on === 0) { out.c = 0; out.l = 0; return out; }
     if (on === 2) { out.c = 9; out.l = 4; return out; }
+    /* 寝ぼけた区画：ときどきチカッとするだけ。起きた瞬間は白く光る */
+    const sec = Math.floor(f * 8) % 8;
+    if (Ls.wake[sec] !== undefined && t - Ls.wake[sec] < 0.4) { out.c = 9; out.l = 4; return out; }
+    if (Ls.dark && Ls.dark[sec]) {
+      const h = U.hash(sec * 7 + 3, Math.floor(t * 6));
+      if (h < 0.16) { out.c = 10; out.l = r > 0.5 ? 2 : 1; } else { out.c = 0; out.l = 0; }
+      return out;
+    }
     /* 模様の切りかえ：新しい模様が上からぐるっと広がる */
     let p = Ls.pat;
     if (Ls.wipe < 1) {
@@ -587,7 +679,8 @@
       const G = gond[i], sc = GP.s[i] / gk;
       const litK = Math.max(G.lit, U.sstep(0.6, 0.95, S) * (lightsOn ? 1 : 0));
       const img = spr[G.c * 2 + (litK > 0.5 ? 1 : 0)];
-      ctx.setTransform(V.dpr * sc * Math.cos(G.a * 0.9), V.dpr * sc * Math.sin(G.a * 0.9), -V.dpr * sc * Math.sin(G.a * 0.9), V.dpr * sc * Math.cos(G.a * 0.9), V.dpr * GP.x[i], V.dpr * GP.y[i]);
+      const ga = G.a * 0.9 + G.tilt, gc = Math.cos(ga), gsn = Math.sin(ga);
+      ctx.setTransform(V.dpr * sc * gc, V.dpr * sc * gsn, -V.dpr * sc * gsn, V.dpr * sc * gc, V.dpr * GP.x[i], V.dpr * GP.y[i]);
       ctx.drawImage(img, -GPX * gk, -GPY * gk);
       if (G.flash > 0.01) {
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = G.flash * 0.6;
@@ -613,28 +706,37 @@
     drawSpokes(ctx, 0, U.rgb(shade(STEEL, 0.5, 0.9), 0.9));
     drawRim(ctx, 0, { lit: cLit, dark: cDark, mid: cMid });
     drawHub(ctx, { lit: cLit, dark: cDark, mid: cMid });
-    if (lightsOn) {
+    /* モーターが熱いときは、ハブがほんのり橙色 */
+    if (WH.heatK > 0.02) {
+      ctx.fillStyle = 'rgba(255,150,90,' + (0.5 * WH.heatK).toFixed(3) + ')';
+      disc(ctx, 2.35, -HUB - 0.05, 24); ctx.fill();
+      P(0, CY, -HUB); gctx.fillStyle = 'rgba(255,140,80,' + (0.35 * WH.heatK).toFixed(3) + ')';
+      gctx.beginPath(); gctx.arc(o.x * gs, o.y * gs, 3.2 * o.s * gs, 0, U.TAU); gctx.fill();
+    }
+    const lk = WH.lights.offK;
+    if (lightsOn && lk > 0.01) {
       /* 前と後ろの明かりをまとめて描く（後ろは1段暗い） */
       collectLights(t, 1);
       collectLights(t, 0);
-      strokeBuckets(ctx, Math.max(1.1, 0.13 * cam.f / CZ), 1, 1, true);
-      strokeBuckets(gctx, 2.5, gs, 0.56, false);
+      strokeBuckets(ctx, Math.max(1.1, 0.13 * cam.f / CZ), 1, lk, true);
+      strokeBuckets(gctx, 2.5, gs, 0.56 * lk, false);
       clearBuckets();
-      hubLights(ctx, gctx, gs, t, 1);
+      hubLights(ctx, gctx, gs, t, lk);
       /* 観覧車のまわりの空気がうっすら光る（いまの模様の色をまぜた色） */
       let ar = 0, ag = 0, ab = 0;
       for (let i = 0; i < 8; i++) { const pv = pattern(WH.lights.pat, i / 8, 0.6, t, i); const c = PAL[pv.c]; ar += c[0]; ag += c[1]; ab += c[2]; }
       Pr(0, 0, 0); const hx = o.x * gs, hy = o.y * gs, hr = R * o.s * gs * 1.3;
-      const ha = 0.2 * glowK;
+      const ha = 0.2 * glowK * lk;
       const hg = gctx.createRadialGradient(hx, hy, hr * 0.15, hx, hy, hr);
       hg.addColorStop(0, U.rgb([ar / 8, ag / 8, ab / 8], ha * 0.5)); hg.addColorStop(0.55, U.rgb([ar / 8, ag / 8, ab / 8], ha * 0.45)); hg.addColorStop(1, U.rgb([ar / 8, ag / 8, ab / 8], 0));
       gctx.fillStyle = hg; gctx.fillRect(hx - hr, hy - hr, hr * 2, hr * 2);
     }
     drawStation(ctx, S, glowK);
+    drawLamp(ctx, gctx, gs, t);
     drawFrame(ctx, -1, legC);
     /* 脚の白い明かり（夜） */
     if (lightsOn) {
-      const a = U.clamp((t - WH.lights.t0 - 2.6) / 0.6, 0, 1);
+      const a = U.clamp((t - WH.lights.t0 - 2.6) / 0.6, 0, 1) * lk;
       if (a > 0) {
         ctx.strokeStyle = 'rgba(255,236,214,' + (0.42 * a).toFixed(3) + ')';
         gctx.strokeStyle = 'rgba(255,220,180,' + (0.16 * a).toFixed(3) + ')';
@@ -653,6 +755,7 @@
   /* 模様を進める（main から毎フレーム） */
   WH.updateLights = function (dt, t) {
     const Ls = WH.lights;
+    Ls.offK += U.clamp(Ls.offT - Ls.offK, -dt * 1.4, dt * 1.4);
     if (Ls.t0 < 0 || t < Ls.t0 + 4) return;
     Ls.patT += dt;
     if (Ls.wipe < 1) Ls.wipe = Math.min(1, Ls.wipe + dt / 2.2);
@@ -665,5 +768,26 @@
     const cs = [9, 2, 7, 4, 3, 0, 6, 1];
     Ls.waves.push({ t0: t, c: cs[(Ls.waves.length + Math.floor(t * 3)) % cs.length] });
   };
-  WH.lightsStart = function (t) { const Ls = WH.lights; Ls.t0 = t; Ls.pat = 0; Ls.prev = 0; Ls.patT = 0; Ls.wipe = 1; };
+  WH.lightsStart = function (t, grade) {
+    const Ls = WH.lights; Ls.t0 = t; Ls.pat = 0; Ls.prev = 0; Ls.patT = 0; Ls.wipe = 1;
+    Ls.grade = grade || 'norm'; Ls.wake = []; Ls.dark = null;
+    if (Ls.grade === 'weak') {
+      /* 8つの区画のうち5つが寝ぼけて暗いまま */
+      const idx = [0, 1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5);
+      Ls.dark = [false, false, false, false, false, false, false, false];
+      for (let i = 0; i < 5; i++) Ls.dark[idx[i]] = true;
+    }
+  };
+  /* 夜のスイッチ：消す／新しい模様でつける */
+  WH.setLightsOff = function (off, t) {
+    const Ls = WH.lights;
+    Ls.offT = off ? 0 : 1;
+    if (!off) {
+      let p = Math.floor(Math.random() * NPAT);
+      if (p === Ls.pat) p = (p + 1 + Math.floor(Math.random() * (NPAT - 1))) % NPAT;
+      Ls.prev = Ls.pat; Ls.pat = p; Ls.wipe = 0; Ls.patT = 0;
+      WH.wave(t);
+    }
+  };
+  WH.heatK = 0;
 })(window);

@@ -1,7 +1,8 @@
 /* 観覧車 — 起動・描く順番・入力・メインループ */
 (function (g) {
   'use strict';
-  const KR = g.KR, U = KR.U, V = KR.view, cam = KR.cam, SK = KR.sky, WH = KR.wheel, PK = KR.park, WT = KR.water, A = KR.audio, G = KR.game;
+  const KR = g.KR, U = KR.U, V = KR.view, cam = KR.cam, SK = KR.sky, WH = KR.wheel, PK = KR.park, WT = KR.water, A = KR.audio, G = KR.game, FX = KR.fx, ST = KR.stamps;
+  if (KR.param('stamps', '') === 'reset') ST.reset();
   const canvas = document.getElementById('c');
   const qFix = parseFloat(KR.param('q', '0')) || 0;
   if (qFix) V.quality = qFix;
@@ -19,14 +20,18 @@
   }
   function layout() {
     SK.resize(); PK.resize(); WT.resize(); makeGlow();
-    SK.update(G.S, G.t, true);
+    SK.update(G.S, G.t, true, G.wt);
     PK.updateLayers(G.S, SK.pal, 2);
   }
   layout();
 
   function step(dt) {
     G.update(dt);
-    PK.update(dt, G.t);
+    FX.update(dt);
+    PK.update(dt, G.t, G.flow);
+    const hk = G.fail && G.fail.type === 'heat' ? Math.max(0.25, G.heat) : U.clamp((G.heat - 0.45) * 1.4, 0, 0.6);
+    WH.heatK += (hk - WH.heatK) * Math.min(1, dt * 3);
+    holdCheck();
   }
 
   /* 確認用：?off=sky,far,back,wheel,front,glow,water で描かない（重さの切り分け） */
@@ -37,12 +42,14 @@
     const t = G.t, S = G.S, W = V.W, H = V.H;
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    SK.update(S, t, false);
+    SK.update(S, t, false, G.wt);
     const pal = SK.pal;
     if (on('sky')) SK.draw(ctx, WT.yW + 2); else { ctx.fillStyle = '#334'; ctx.fillRect(0, 0, W, H); }
     SK.drawMoon(ctx, S);
-    SK.drawStars(ctx, S, t);
-    SK.drawBirds(ctx, S, t);
+    SK.drawStars(ctx, S, t, G.lightsT >= 0 ? 1 - WH.lights.offK : 0);
+    SK.drawBirds(ctx, S, t, G.wt);
+    /* 虹・光の筋・流れ星・花火（遠くの山と街より奥） */
+    if (on('fx')) FX.drawSky(ctx, S);
     SK.updateFar(S, pal);
     if (on('far')) SK.drawFar(ctx, S, t);
     PK.updateLayers(S, pal, frameN & 1);
@@ -68,8 +75,11 @@
       }
     }
     ctx.globalCompositeOperation = 'source-over';
+    if (on('fx')) FX.drawMid(ctx);
     if (on('water')) WT.draw(ctx, canvas, S, t, pal);
     if (on('fg')) PK.drawForeground(ctx, S, t);
+    if (on('fx')) FX.drawTop(ctx);
+    if (on('stamps')) ST.draw(ctx);
     drawUI();
     frameN++;
   }
@@ -96,16 +106,52 @@
     }
   }
 
-  /* ---------- 入力 ---------- */
+  /* ---------- 入力：さわる（すぐ反応）・長押し（ブレーキ）・なぞる（回す向き） ---------- */
   function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  const ptrs = new Map();
+  const HOLD_MS = 380, MOVE_PX = 14;
+  function hubAng(x, y) { const hb = WH.hub(); return Math.atan2(y - hb.y, x - hb.x); }
+  function down(id, x, y) {
+    const z = G.tap(x, y);
+    if (ptrs.size > 10) ptrs.clear();
+    ptrs.set(id, { x0: x, y0: y, x: x, y: y, t0: g.performance.now(), zone: z, held: false, moved: false, acc: 0, ang: hubAng(x, y) });
+  }
+  function move(id, x, y) {
+    const q = ptrs.get(id); if (!q) return;
+    q.x = x; q.y = y;
+    if (!q.moved && Math.hypot(x - q.x0, y - q.y0) > MOVE_PX) q.moved = true;
+    if ((q.zone === 'wheel' || q.zone === 'hub') && !q.held) {
+      const a = hubAng(x, y), d = U.adiff(a, q.ang);
+      q.ang = a;
+      if (q.moved) q.acc = G.swipe(d, q.acc + d);
+    }
+  }
+  function up(id) {
+    const q = ptrs.get(id); if (!q) return;
+    if (q.held) G.holdEnd(id);
+    ptrs.delete(id);
+  }
+  /* 動かさずに押したままなら長押し（観覧車の上だけ） */
+  function holdCheck() {
+    const tn = g.performance.now();
+    ptrs.forEach(function (q, id) {
+      if (q.held || q.moved || (q.zone !== 'wheel' && q.zone !== 'hub')) return;
+      if (tn - q.t0 > HOLD_MS) { q.held = true; G.holdStart(q.x, q.y, id); }
+    });
+  }
+  KR.input = { down: down, move: move, up: up };
   canvas.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     A.unlock();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* なにもしない */ }
     const p = pos(e);
-    G.tap(p.x, p.y);
+    down(e.pointerId, p.x, p.y);
   }, { passive: false });
+  canvas.addEventListener('pointermove', function (e) { if (!ptrs.has(e.pointerId)) return; const p = pos(e); move(e.pointerId, p.x, p.y); });
+  canvas.addEventListener('pointerup', function (e) { A.unlock(); up(e.pointerId); });
+  canvas.addEventListener('pointercancel', function (e) { up(e.pointerId); });
+  canvas.addEventListener('lostpointercapture', function (e) { up(e.pointerId); });
   document.addEventListener('touchend', function () { A.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { A.unlock(); });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
@@ -132,19 +178,28 @@
     else lastAdapt = now;
   }
 
-  /* 確認用：でたらめにさわる */
-  let atT = 0;
+  /* 確認用：でたらめにさわる（タップ・長押し・なぞる・いろいろな場所） */
+  let atT = 0, aHold = null, aSwipe = null;
   function autoTap(dt) {
+    if (aHold) { aHold.t -= dt; if (aHold.t <= 0) { G.holdEnd(aHold.id); aHold = null; } }
+    if (aSwipe) { const d = aSwipe.d * dt * 3; aSwipe.acc = G.swipe(d, aSwipe.acc + d); aSwipe.t -= dt; if (aSwipe.t <= 0) aSwipe = null; }
     atT -= dt; if (atT > 0) return;
     atT = auto === 'fast' ? 0.25 : 1.1;
-    G.tap(Math.random() * V.W, Math.random() * V.H);
+    const r = Math.random(), hb = WH.hub();
+    if (r < 0.1 && !aHold) {
+      const x = hb.x + (Math.random() - 0.5) * hb.r, y = hb.y + (Math.random() - 0.5) * hb.r;
+      G.tap(x, y); aHold = { id: 'auto', t: 0.5 + Math.random() * 6 }; G.holdStart(x, y, 'auto');
+    } else if (r < 0.18 && !aSwipe) aSwipe = { d: Math.random() < 0.5 ? -1 : 1, acc: 0, t: 0.4 + Math.random() };
+    else if (r < 0.24) G.tap(WH.lamp.x, WH.lamp.y);
+    else if (r < 0.3) G.tap(hb.x, hb.y);
+    else G.tap(Math.random() * V.W, Math.random() * V.H);
   }
 
   /* 確認用：?t=秒 で先に進めておく */
   const skip = parseFloat(KR.param('t', '0')) || 0;
   if (skip > 0) {
     for (let s = 0; s < skip * 30; s++) { if (auto) autoTap(1 / 30); step(1 / 30); }
-    SK.update(G.S, G.t, true);
+    SK.update(G.S, G.t, true, G.wt);
     PK.updateLayers(G.S, SK.pal, 2);
   }
 
@@ -157,7 +212,7 @@
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) doResize(); }
     const t0 = g.performance.now();
     for (let s = 0; s < speed; s++) { if (auto) autoTap(dt); step(dt); }
-    A.update(dt, { turn: G.turn, night: U.sstep(0.6, 1, G.S), coasterFast: PK.coaster.fast, coasterLift: PK.coaster.lift && PK.coaster.wait <= 0 });
+    A.update(dt, { turn: G.fail && G.fail.type === 'heat' ? 0 : G.turn, night: U.sstep(0.6, 1, G.S), coasterFast: PK.coaster.fast, coasterLift: PK.coaster.lift && PK.coaster.wait <= 0 });
     const t1 = g.performance.now();
     render();
     const t2 = g.performance.now();

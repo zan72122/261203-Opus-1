@@ -125,11 +125,13 @@
     bell(mid(60), 0.12, t + 0.05, 2.6, 0.9);
   };
   /* 明かりがつく：きらきらと上がるアルペジオ＋やわらかい和音 */
-  A.lights = function () {
+  A.lights = function (grade) {
     if (!ac) return;
     const t = ac.currentTime;
-    const seq = [65, 69, 72, 77, 81, 84, 89, 93, 96];
-    seq.forEach((m, i) => bell(mid(m), 0.1 + i * 0.006, t + 0.08 + i * 0.17, 2.2));
+    const seq = grade === 'weak' ? [65, 69, 72, 0, 77, 0, 0, 84] : [65, 69, 72, 77, 81, 84, 89, 93, 96];
+    const dt = grade === 'big' ? 0.1 : 0.17;
+    seq.forEach((m, i) => { if (m) bell(mid(m), 0.1 + i * 0.006, t + 0.08 + i * dt, 2.2); });
+    if (grade === 'big') [89, 93, 96, 101].forEach((m, i) => bell(mid(m), 0.05, t + 1.1 + i * 0.06, 2.4));
     /* きらめき */
     const s = ac.createBufferSource(); s.buffer = noiseBuf(3, false);
     const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6500;
@@ -155,6 +157,159 @@
     bell(mid(base), 0.11, t, 2); bell(mid(base + 7), 0.07, t + 0.09, 2); bell(mid(base + 12), 0.05, t + 0.18, 2);
   };
 
+  /* ---------- さわり方で変わる音（どれも小さく、やわらかく） ---------- */
+  let nb1 = null;
+  function nbuf() { if (!nb1) nb1 = noiseBuf(2, false); return nb1; }
+  /* 単音（サイン・三角）：f0 → f1 へすべる */
+  function tone(f0, f1, vel, dur, type, when, send) {
+    if (!ac) return;
+    const t = when || ac.currentTime;
+    const o = ac.createOscillator(); o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gg = ac.createGain();
+    gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(vel, t + Math.min(0.02, dur * 0.2)); gg.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    o.connect(gg); gg.connect(dry);
+    if (send) { const sg = ac.createGain(); sg.gain.value = send; gg.connect(sg); sg.connect(revIn); }
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  /* ノイズ（風・湯気・ひゅー）：フィルタの周波数を f0 → f1 */
+  function hiss(f0, f1, q, vel, dur, type, when, att) {
+    if (!ac) return;
+    const t = when || ac.currentTime;
+    const s2 = ac.createBufferSource(); s2.buffer = nbuf(); s2.loop = true;
+    const fl = ac.createBiquadFilter(); fl.type = type || 'bandpass'; fl.Q.value = q;
+    fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gg = ac.createGain();
+    gg.gain.setValueAtTime(0, t); gg.gain.linearRampToValueAtTime(vel, t + (att || 0.05)); gg.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    s2.connect(fl); fl.connect(gg); gg.connect(dry);
+    s2.start(t, Math.random()); s2.stop(t + dur + 0.05);
+  }
+  A.warn = function () { /* 速くなってきた：ぽろろん（下がる） */
+    if (!ac) return; const t = ac.currentTime;
+    [81, 77, 74].forEach((m, i) => bell(mid(m), 0.07, t + i * 0.11, 1.0));
+  };
+  A.sweet = function () { /* ちょうどいい速さ */
+    if (!ac) return; const t = ac.currentTime;
+    [72, 76, 79, 84].forEach((m, i) => bell(mid(m), 0.08, t + i * 0.09, 1.4));
+  };
+  A.hub = function (sp) { /* ハブ：ぐいっと押す */
+    if (!ac) return; const t = ac.currentTime;
+    tone(180 + sp * 20, 320 + sp * 30, 0.08, 0.3, 'triangle', t);
+    bell(mid(67 + Math.min(12, Math.round(sp * 2))), 0.09, t + 0.03, 1.2);
+  };
+  A.safety = function () { /* ゆれすぎ：ふわっと止まる（こわくない） */
+    if (!ac) return; const t = ac.currentTime;
+    hiss(1800, 300, 0.8, 0.05, 1.4, 'bandpass', t, 0.1);
+    [79, 76, 72, 67].forEach((m, i) => bell(mid(m), 0.08, t + 0.1 + i * 0.16, 1.4));
+  };
+  A.heat = function () { /* 湯気：しゅー（やわらかく） */
+    if (!ac) return; const t = ac.currentTime;
+    hiss(5200, 2400, 0.7, 0.045, 2.2, 'bandpass', t, 0.3);
+    tone(330, 220, 0.06, 0.6, 'sine', t + 0.1);
+  };
+  A.fan = function () { /* ふーっ */
+    if (!ac) return; const t = ac.currentTime;
+    hiss(900, 2400, 0.6, 0.06, 0.45, 'bandpass', t, 0.05);
+    bell(mid(84 + Math.floor(Math.random() * 3) * 2), 0.04, t + 0.05, 0.7);
+  };
+  A.calm = function () { /* ゆれがおさまる：ぽん */
+    if (!ac) return; const t = ac.currentTime;
+    const m = PENTA[3 + Math.floor(Math.random() * 6)];
+    tone(mid(m), mid(m) * 0.995, 0.12, 0.5, 'sine', t, 0.4);
+    bell(mid(m + 12), 0.05, t + 0.04, 0.8);
+  };
+  A.notYet = function () { /* 順番がちがう：まだだよ（低いポンポン） */
+    if (!ac) return; const t = ac.currentTime;
+    tone(mid(60), mid(59), 0.09, 0.22, 'sine', t);
+    tone(mid(57), mid(56), 0.09, 0.3, 'sine', t + 0.2);
+  };
+  A.restart = function (great) { /* また動き出す */
+    if (!ac) return; const t = ac.currentTime;
+    const seq = great ? [65, 69, 72, 77, 81, 84] : [65, 69, 72, 77];
+    seq.forEach((m, i) => bell(mid(m), 0.1, t + i * 0.1, 1.8));
+    if (great) for (const m of [77, 81, 84]) bell(mid(m), 0.06, t + 0.7, 2.4);
+  };
+  A.brake = function (hard) { /* ブレーキ：きゅっ（強いときは、ガクン） */
+    if (!ac) return; const t = ac.currentTime;
+    if (hard) { tone(900, 560, 0.05, 0.35, 'triangle', t); tone(110, 70, 0.14, 0.35, 'sine', t + 0.05); hiss(1400, 500, 1.2, 0.04, 0.5, 'bandpass', t); }
+    else { tone(520, 420, 0.035, 0.4, 'triangle', t); }
+  };
+  A.release = function () { if (!ac) return; tone(300, 420, 0.04, 0.3, 'triangle', ac.currentTime); };
+  A.balloonUp = function () { /* 風船：ふわー */
+    if (!ac) return; const t = ac.currentTime;
+    tone(mid(72), mid(84), 0.07, 1.1, 'sine', t, 0.5);
+    hiss(600, 1600, 1, 0.03, 0.9, 'bandpass', t);
+  };
+  A.catchB = function () {
+    if (!ac) return; const t = ac.currentTime;
+    [84, 88, 91, 96].forEach((m, i) => bell(mid(m), 0.07, t + i * 0.07, 1.2));
+  };
+  A.reverse = function (rev) { /* まきもどし：ふくらむ音で下がっていく／もとに戻る */
+    if (!ac) return; const t = ac.currentTime;
+    const seq = rev ? [84, 81, 77, 72] : [72, 77, 81, 84];
+    seq.forEach((m, i) => {
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = mid(m);
+      const gg = ac.createGain(), t0 = t + i * 0.13;
+      gg.gain.setValueAtTime(0.0005, t0); gg.gain.exponentialRampToValueAtTime(rev ? 0.08 : 0.06, t0 + 0.28); gg.gain.linearRampToValueAtTime(0, t0 + 0.32);
+      o.connect(gg); gg.connect(dry); const sg = ac.createGain(); sg.gain.value = 0.6; gg.connect(sg); sg.connect(revIn);
+      o.start(t0); o.stop(t0 + 0.36);
+    });
+  };
+  A.top = function (stage, night) { /* てっぺん：段ごとに一音ずつ上がる */
+    if (!ac) return; const t = ac.currentTime;
+    const base = night ? [72, 76, 79] : [69, 72, 77];
+    bell(mid(base[stage - 1] + 12), 0.1, t, 2.2);
+    if (stage === 3) { for (const m of [65, 69, 72, 77]) bell(mid(m + 12), 0.06, t + 0.15, 2.6); }
+  };
+  A.switchLights = function (on) { /* パチン ＋ 和音 */
+    if (!ac) return; const t = ac.currentTime;
+    hiss(3000, 2000, 2, 0.06, 0.06, 'bandpass', t, 0.003);
+    const seq = on ? [65, 72, 77, 81] : [81, 77, 72, 65];
+    seq.forEach((m, i) => bell(mid(m), 0.07, t + 0.06 + i * 0.09, 1.8));
+  };
+  A.bell = function () { /* 発車のベル：ちりりん */
+    if (!ac) return; const t = ac.currentTime;
+    for (let i = 0; i < 6; i++) bell(mid(i & 1 ? 88 : 91), 0.05, t + i * 0.07, 0.6, 0.3);
+  };
+  A.shoot = function (k) { /* 流れ星：きらーん */
+    if (!ac) return; const t = ac.currentTime, v = k === undefined ? 1 : k;
+    tone(mid(96), mid(84), 0.04 * v, 0.7, 'sine', t, 0.8);
+    bell(mid(100), 0.03 * v, t + 0.05, 1.2);
+  };
+  A.merry = function () { /* メリーゴーランド：オルゴールのアルペジオ */
+    if (!ac) return; const t = ac.currentTime;
+    [77, 81, 84, 89, 84, 81].forEach((m, i) => mbox(mid(m), 0.06, t + i * 0.12));
+  };
+  A.whoosh = function () { if (!ac) return; hiss(300, 1400, 0.9, 0.05, 1.2, 'bandpass', ac.currentTime, 0.4); };
+  A.drop = function (k) { /* 池：ぽちゃん */
+    if (!ac) return; const t = ac.currentTime, f = 500 + 500 * U.clamp(k, 0, 1);
+    tone(f, f * 1.9, 0.07, 0.16, 'sine', t, 0.4);
+  };
+  A.wake = function (i) { /* 寝ぼけた明かりが起きる */
+    if (!ac) return; const t = ac.currentTime;
+    bell(mid([72, 74, 77, 79, 81, 84, 86, 89][i % 8]), 0.09, t, 1.4);
+  };
+  A.stamp = function () { /* スタンプ：きらりん */
+    if (!ac) return; const t = ac.currentTime + 0.25;
+    bell(mid(96), 0.04, t, 1.0, 0.5); bell(mid(100), 0.035, t + 0.08, 1.2, 0.5);
+  };
+  A.fwLaunch = function () { /* 花火が上がる：ひゅー（小さく） */
+    if (!ac) return; const t = ac.currentTime;
+    tone(700, 1500, 0.018, 0.9, 'sine', t);
+  };
+  A.fwBurst = function (size, pan) { /* ひらく：ぽん（低くてやわらかい）＋ ぱちぱち */
+    if (!ac) return; const t = ac.currentTime;
+    const k = size === 'big' ? 1 : size === 'mid' ? 0.8 : 0.6;
+    tone(150 * (1.2 - 0.2 * k), 55, 0.16 * k, 0.5, 'sine', t, 0.6);
+    hiss(900, 300, 0.7, 0.05 * k, 0.6, 'lowpass', t, 0.01);
+    for (let i = 0; i < 4 + 4 * k; i++) {
+      const tt = t + 0.35 + Math.random() * 0.8;
+      hiss(6000 + Math.random() * 2000, 5000, 3, 0.018 * k, 0.05, 'bandpass', tt, 0.003);
+    }
+    bell(mid(PENTA[Math.floor(Math.random() * PENTA.length)] + 12), 0.03 * k, t + 0.05, 1.5, 0.9);
+  };
+
   /* 夜のオルゴール（オリジナルの短いワルツ） */
   const MEL = [
     [69, 72, 77], [76, 0, 74], [72, 69, 72], [74, 0, 0],
@@ -166,7 +321,7 @@
   const mel = { on: false, next: 0, bar: 0, beat: 0 };
   const BEAT = 0.52;
 
-  let clickT = 0;
+  let clickT = 0, rattleT = 0;
   A.update = function (dt, st) {
     if (!ac || !started) return;
     if (A.meter) {
@@ -176,8 +331,20 @@
       m.peak = Math.max(m.peak, pk); m.rms.push(Math.sqrt(sq / m.buf.length));
     }
     const now = ac.currentTime;
-    humG.gain.setTargetAtTime(0.03 * st.turn, now, 0.6);
-    hum.o1.frequency.setTargetAtTime(40 + 9 * st.turn, now, 0.8);
+    const tu = st.turn, tq = Math.min(1, tu) + 0.12 * Math.max(0, tu - 1);
+    humG.gain.setTargetAtTime(Math.min(0.06, 0.03 * tq), now, 0.6);
+    hum.o1.frequency.setTargetAtTime(40 + 9 * Math.min(1, tu) + 3.5 * Math.max(0, tu - 1), now, 0.8);
+    /* 速いときは、ゴンドラがカタカタ（小さく） */
+    if (tu > 4.2) {
+      rattleT -= dt;
+      if (rattleT <= 0) {
+        rattleT = 0.5 / Math.min(3, tu / 3);
+        const s3 = ac.createBufferSource(); s3.buffer = clickBuf();
+        const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 300; bp.Q.value = 3;
+        const g3 = ac.createGain(); g3.gain.value = 0.012 * Math.min(2, tu / 4.5);
+        s3.connect(bp); bp.connect(g3); g3.connect(dry); s3.start();
+      }
+    }
     amb.g.gain.setTargetAtTime(0.05 * (1 - 0.4 * st.night), now, 1);
     crowd.g.gain.setTargetAtTime(0.028 * (1 - 0.3 * st.night), now, 1);
     rumble.g.gain.setTargetAtTime(0.03 * st.coasterFast, now, 0.3);
