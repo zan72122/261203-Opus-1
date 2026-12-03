@@ -185,7 +185,7 @@
     var bw = Math.max(1.2, cam.f * Math.tan(0.36 * D));
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'butt';
     ctx.lineWidth = bw * 1.25;
     for (var bow = 0; bow < (dbl ? 2 : 1); bow++) {
       for (var b = 0; b < RB.length; b++) {

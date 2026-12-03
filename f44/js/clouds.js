@@ -93,7 +93,7 @@
   function Cloud(o) {
     this.kind = o.kind; this.x = o.x; this.y = o.y; this.z = o.z; this.wm = o.wm; this.hm = o.hm;
     /* 遊べる雲：'grey'（あめ雲）'white'（わた雲）'pink'（夕やけ雲） */
-    this.play = o.play || ''; this.pop = 0; this.rain = o.play === 'grey' ? 0.22 : 0; this.vx = 0; this.fa = 1; this.inP = 0;
+    this.play = o.play || ''; this.pop = 0; this.rain = o.play === 'grey' ? 0.22 : 0; this.vx = 0; this.vz = 0; this.fa = 1; this.inP = 0;
     var sw = o.kind === 'cu' ? 224 : o.kind === 'sc' ? 320 : 288, sh = o.kind === 'cu' ? 112 : o.kind === 'sc' ? 96 : 56;
     this.sw = sw; this.sh = sh;
     this.den = makeShape(o.kind, sw, sh, o.seed);
@@ -159,7 +159,7 @@
     for (var k in spec) {
       var c = P[k], sp = spec[k], az = h0 + sp[0] * D;
       c.x = x0 + Math.sin(az) * sp[1]; c.z = z0 + Math.cos(az) * sp[1]; c.y = sp[2];
-      c.pop = 0; c.vx = 0; c.inP = 0; c.rain = k === 'grey' ? 0.22 : 0;
+      c.pop = 0; c.vx = 0; c.vz = 0; c.inP = 0; c.rain = k === 'grey' ? 0.22 : 0;
       c.fa = fadeIn ? 0 : 1; c.age = 99;
     }
   };
@@ -233,7 +233,7 @@
     var L = CL.list;
     for (var i = 0; i < L.length; i++) {
       var c = L[i];
-      c.x += (7 + c.vx) * dt; c.age += dt;
+      c.x += (7 + c.vx) * dt; c.z += c.vz * dt; c.age += dt;
       if (c.fa < 1) c.fa = Math.min(1, c.fa + dt / 3);
       if (c.pop > 0) c.pop += dt;
     }

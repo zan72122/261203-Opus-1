@@ -281,8 +281,8 @@
     }
   }
   function tiltPose(dt) {
-    PL.pitch = U.approach(PL.pitch, -1.8 * D * G.tilt, 4, dt);
-    PL.roll = U.approach(PL.roll, 1.5 * D * G.tilt, 4, dt);
+    PL.pitch = U.approach(PL.pitch, -3.2 * D * G.tilt, 4, dt);
+    PL.roll = U.approach(PL.roll, 2.4 * D * G.tilt, 4, dt);
   }
   /* けん引車で引きもどす：ゆっくり・トン、トン、とさわるとよく進む。連打すると空回り */
   G.pull = function () {
@@ -378,6 +378,8 @@
   /* イタズラ：離陸をやめる → ブレーキ・逆噴射 → 止まって、バックでもどる */
   G.abortRoll = function () {
     if (G.phase !== 'roll' || G.v < 6) return false;
+    /* 3回やめたら、もうやめない（そのまま飛ぶ） */
+    if (G.aborts >= 3) { G.boost = Math.min(1.5, G.boost + 0.5); return false; }
     G.phase = 'abort'; G.aborts++; G.heat += 1; G.stopT = 0; G.cueT = -1; G.bob = -1; G.hold = 0;
     award('abort'); sfx('abort');
     PL.axes();
@@ -594,7 +596,7 @@
     /* おしまい */
     if (!G.fadeDir) {
       var gc = CL.play.grey, after = G.liftAt > 70 ? 50 : G.LOOP_AFTER;
-      var waitRain = G.rainAt >= 0 && !G.rbAward && G.t - G.rainAt < 32 && G.sunEl > -0.6 && gc.vx > 1;
+      var waitRain = G.rainAt >= 0 && !G.rbAward && G.t - G.rainAt < 45 && G.sunEl > -0.6 && G.wind >= -2;
       if (G.rbHold > 11 || (ta > after && !waitRain && !G.route.length) || ta > 125) endRound();
     }
   }
@@ -631,11 +633,14 @@
   function updRain(dt) {
     var c = CL.play.grey;
     if (!c) return;
-    if (G.rainAt < 0) { c.vx = 0; return; }
-    /* 空港の上を過ぎたら、ゆっくりに（東の空にしばらくいる） */
-    c.vx = U.approach(c.vx, c.x > 700 ? 12 : Math.min(180, Math.max(0, G.wind + 4) * 16), 0.8, dt);
+    if (G.rainAt < 0) { c.vx = 0; c.vz = 0; return; }
+    /* 風に乗って、空港の上をこえて東の空（夕日の反対）へ。そこで止まって雨をふらせる。逆向きの風なら西へ遠ざかる */
+    var ex = 1700 - c.x, ez = 650 - c.z, ed = Math.sqrt(ex * ex + ez * ez) || 1;
+    var spd = G.wind < -2 ? 0 : Math.min(190, 120 + 4 * G.wind) * U.sat((ed - 150) / 300);
+    c.vx = U.approach(c.vx, G.wind < -2 ? -40 : ex / ed * spd, 0.8, dt);
+    c.vz = U.approach(c.vz, G.wind < -2 ? 0 : ez / ed * spd, 0.8, dt);
     var since = G.t - G.rainAt;
-    c.rain = U.approach(c.rain, since > 30 ? 0.25 : G.rainK, 0.5, dt);
+    c.rain = U.approach(c.rain, since > 50 && !G.rb ? 0.25 : G.rainK, 0.5, dt);
     var dx = c.x - cam.x, dz = c.z - cam.z, dd = Math.sqrt(dx * dx + dz * dz);
     G.drizzle = U.approach(G.drizzle, dd < 1200 && c.rain > 0.4 ? 1 : 0, 1.5, dt);
     var sunUp = G.sunEl > -0.6, east = c.x > 300;
@@ -643,7 +648,7 @@
     G.rb = U.approach(G.rb, want, want ? 0.55 : 0.35, dt);
     if (G.rb > 0.45 && !G.rbAward) { G.rbAward = 1; award(G.rbDouble ? 'double' : 'rainbow'); sfx('rainbow'); }
     if (G.rbAward) { G.rbHold += dt; if (G.rbHold > 9) G.rbHoldDone = 1; }
-    if (!G.rbAward && since > 10 && (!sunUp || c.vx < 1)) award('rain');
+    if (!G.rbAward && since > 10 && (!sunUp || G.wind < -2)) award('rain');
     G.look = U.approach(G.look, G.rb > 0.08 ? 1 : 0, 0.7, dt);
   }
 
@@ -783,14 +788,15 @@
     var fracY = air ? U.lerp(0.6 + 0.1 * tall, 0.42 + 0.08 * tall, U.sstep(0, 12, ta)) : 0.6 + 0.1 * tall;
     /* 大きさ：画面の横はばのどれくらいに見せるか */
     var want = ph === 'wait' ? 0.46 : ph === 'taxi' ? U.lerp(0.46, 0.36, U.sat((G.s - G.sLine + 10) / 40))
-      : air ? U.lerp(0.33, 0.04, U.sstep(4, 40, ta)) : FAR[ph] ? 0.3 : ph === 'skid' || ph === 'stuck' ? 0.4 : 0.33;
+      : air ? Math.max(U.lerp(0.33, 0.04, U.sstep(4, 40, ta)), G.route.length ? 0.1 : 0) : FAR[ph] ? (ph === 'overrun' ? 0.34 : 0.52) : ph === 'skid' || ph === 'stuck' ? 0.4 : 0.33;
     var zT = want * cam.W / (62 * cam.f0 / dist);
     var zmax;
     if (air) {
       zmax = U.lerp(4.0, 1.35, U.sstep(32, 58, ta));
       /* 遊べる雲が残っているあいだは、少し引いて雲も見せる */
       if (ta < 45) zmax = Math.min(zmax, U.lerp(4.0, 1.9, U.sstep(2, 10, ta)));
-    } else zmax = Math.max(ROLL[ph] ? 4.0 : 3.0, dist > 600 ? Math.min(9, dist / 170) : 0);
+      if (G.route.length) zmax = Math.max(zmax, 3.2);
+    } else zmax = Math.max(ROLL[ph] ? 4.0 : 3.0, dist > 600 ? Math.min(FAR[ph] ? 13 : 9, dist / (FAR[ph] ? 85 : 170)) : 0);
     zT = U.clamp(zT, 1.05, zmax);
     /* 余韻：だんだん引いて、空港の明かりと空を見せる */
     var after = U.sstep(30, 52, ta);

@@ -221,7 +221,7 @@
   var sockP = { x: 0, y: 0, S: 1, cx: 0, cy: 0 };
   function sockGeom() {
     var S = Math.min(cam.W, cam.H);
-    sockP.S = S; sockP.x = Math.max(44, cam.W * 0.06); sockP.y = cam.H - S * 0.22;
+    sockP.S = S; sockP.x = Math.max(44, cam.W * 0.04) + S * 0.11; sockP.y = cam.H - S * 0.22;
     return sockP;
   }
   PR.sockHit = function (x, y) {
@@ -288,12 +288,13 @@
   PR.cue = function (ctx, x, y, r, t, k) {
     var pulse = 0.5 + 0.5 * Math.sin(t * 14);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(255,224,120,' + (0.55 * k * (0.6 + 0.4 * pulse)).toFixed(3) + ')';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,224,120,' + (0.6 * k * (0.6 + 0.4 * pulse)).toFixed(3) + ')';
+    ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(x, y, r * (1 + 0.08 * pulse), 0, TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgb(255,226,130)'; ctx.lineWidth = 7;
     for (var i = 0; i < 2; i++) {
-      var yy = y - r - 14 - i * 16 - pulse * 6, ww = 16;
-      ctx.globalAlpha = k * (0.9 - i * 0.3);
+      var yy = y - r - 18 - i * 24 - pulse * 8, ww = 26;
+      ctx.globalAlpha = k * (0.95 - i * 0.35);
       ctx.beginPath(); ctx.moveTo(x - ww, yy + ww * 0.6); ctx.lineTo(x, yy); ctx.lineTo(x + ww, yy + ww * 0.6); ctx.stroke();
     }
     ctx.globalAlpha = 1;
