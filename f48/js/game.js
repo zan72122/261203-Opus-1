@@ -53,6 +53,8 @@
   G.OUT_IDS = Object.keys(G.OUT);
   G.log = [];
   G.found = function (id) {
+    /* 番人さんのしごと（止める・閉める）は、子どもの見つけたものに数えない */
+    if (G.byKeeper && (id === 'halfStop' || id === 'halfGate')) return;
     G.log.push([id, +G.t.toFixed(2)]);
     G.counts[id] = (G.counts[id] || 0) + 1;
     var first = !G.save.found[id];
@@ -67,8 +69,8 @@
     this.name = name; this.x = x; this.notch = 0; this.open = 0; this.over = false; this.popped = false;
     this.ang = 0; this.angT = 0; this.taps = []; this.still = 0; this.spin = 0;
   }
-  var VF = G.vf = new Valve('F', 108);   /* 水を入れる（上の運河 → 閘室）：青いハンドル */
-  var VD = G.vd = new Valve('D', 36);          /* 水を出す（閘室 → 下の運河）：だいだい色のハンドル */
+  var VF = G.vf = new Valve('F', 98);   /* 水を入れる（上の運河 → 閘室）：青いハンドル */
+  var VD = G.vd = new Valve('D', 50);          /* 水を出す（閘室 → 下の運河）：だいだい色のハンドル */
 
   /* ---------- 船の動き ---------- */
   var sh = G.sh = { mode: 'idle', thr: 0, T: 0, hold: 0, vz: 0, rollV: 0, pitchV: 0, yawV: 0, heave: 0, heaveV: 0,
@@ -76,7 +78,7 @@
 
   G.init = function () {
     G.loadSave();
-    G.t = 0; G.idle = 0; G.touched = false; G.kT = 0; G.taps = 0;
+    G.t = 0; G.matchT = -99; G.idle = 0; G.touched = false; G.kT = 0; G.taps = 0;
     G.lv = [D.yL, D.yL, D.yU];
     G.q = { F: 0, U: 0, D: 0, L: 0 };
     G.rain = 0; G.rush = null; G.pas = null; G.result = null; G.topT = 0;
@@ -128,6 +130,8 @@
       Q.F = qF; Q.U = qU; Q.D = qD; Q.L = qL;
     }
     lv[0] = D.yL;
+    /* ハンドルで水がたくさん動いた時刻（「ぴったり」は、水をあわせたあとだけ） */
+    if (Q.F + Q.D > 0.25) G.matchT = G.t;
   }
 
   /* ---------- 門 ---------- */
@@ -141,6 +145,7 @@
       if (gt.bent <= 0.04) { gt.bent = 0; A.fixed(); G.fx('sparkle', G.gatePos(gt)); }
       return 'repair';
     }
+    G.lastGate = gt; G.lastGateT = G.t;
     gt.cmds.push(G.t);
     while (gt.cmds.length && G.t - gt.cmds[0] > 6) gt.cmds.shift();
     if (gt.cmds.length >= 6) {
@@ -206,7 +211,7 @@
       G.rush = { gate: gt, t: 0, k: 0.12, dir: hd > 0 ? -1 : 1 };
     } else {
       /* ぴったり */
-      if (shipNearGate(gt) || G.pas) {
+      if ((shipNearGate(gt) || G.pas) && G.t - G.matchT < 25) {
         G.found('perfect'); A.perfect(); G.fx('sparkle', G.gatePos(gt));
         if (G.pas) G.pas.perfect = true;
       }
@@ -645,7 +650,7 @@
     G.hint = null;
     var p = plan();
     if (p) G.hint = p.tgt || null;
-    if (G.t > G.WAIT && G.idle > delay && G.kT <= 0 && p && p.act && !LK.param('nokeeper', '')) { p.act(); G.kT = G.touched ? 1.6 : 0.4; }
+    if (G.t > G.WAIT && G.idle > delay && G.kT <= 0 && p && p.act && !LK.param('nokeeper', '')) { G.byKeeper = true; p.act(); G.byKeeper = false; G.kT = G.touched ? 1.6 : 0.4; }
     /* 信号・音 */
     G.gateMoving = (GL.motor !== 0 && GL.hot <= 0) || (GU.motor !== 0 && GU.hot <= 0);
     G.fillValve = VF.open; G.drainValve = VD.open;

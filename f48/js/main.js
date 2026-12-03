@@ -37,8 +37,11 @@
     exit:  [-10, 46, -12, D.Lc + 300, 9, 14, 52]
   };
   /* 遊ぶときの構え：閘門ぜんたい（両方の門・ハンドル・浮き輪の台）が見えるように、少し高く引いて見る */
-  var PLAY_L = [0, 56, -86, 0, 13, -10, 56];       /* x は fx を足す */
-  var PLAY_P = [-112, 62, -40, 40, 12, 8, 60];
+  var PLAY_L = [0, 52, -86, 0, 10, 4, 50];        /* x は fx を足す */
+  var PLAY_P = [-115, 80, -95, 0, 6, -6, 62];
+  /* 閘室の水が低いときは、壁のかげにならないように上から見おろす */
+  var PLAY_LO = [0, 84, -66, 0, 1, 9, 50];
+  var aspK = 0, lowK = 0;
   var POSE = {}, poseAsp = -1, PLAY = null;
   function mixPose(a, b, k) { return a.map(function (v, i) { return U.lerp(v, b[i], k); }); }
   function setPoses() {
@@ -47,21 +50,28 @@
     poseAsp = a;
     var k = U.sstep(1.08, 0.8, a);
     for (var n in POSE_L) POSE[n] = mixPose(POSE_L[n], POSE_P[n], k);
-    PLAY = mixPose(PLAY_L, PLAY_P, k);
+    aspK = k;
   }
   var camOverride = LK.param('cam', '');
   var cs = null;  /* なめらかに追う今の構え */
   var GLt = D.gates.low, GUt = D.gates.up;
-  /* 見る中心（x）：船のいるあたり。川底が見えているときは上の運河へ */
-  var fx = 75;
-  function focusX() {
-    var c = S.cx(), f = 75;
-    if (c > -260 && c < D.Lc + 260) f = U.clamp(75 + (c - 61) * 0.9, 5, 150);
-    if (LK.water.reveal > 0.2) f = U.lerp(f, 125, U.sat(LK.water.reveal * 1.4));
-    return f;
+  /* 見る範囲（x）：閘門ぜんたい＋近くにいる船の、閘門がわの半分。川底が見えているときは上の運河も */
+  var fx = 75, fk = 1;
+  function frameX() {
+    var a = -6, b = D.Lc + 6, x0 = S.x0(), x1 = S.x1();
+    if (x1 > -260 && x0 < D.Lc + 260) {
+      if (x1 < 20) a = Math.min(a, x1 - 72);
+      else if (x0 > D.Lc - 20) b = Math.max(b, x0 + 72);
+    }
+    if (LK.water.reveal > 0.2) b = U.lerp(b, Math.max(b, D.Lc + 80), U.sat(LK.water.reveal * 1.4));
+    /* いまさわった門・どっと流れている門は、かならず見えるように */
+    var fg = G.rush ? G.rush.gate : (G.lastGate && G.t - G.lastGateT < 8 ? G.lastGate : null);
+    if (fg === GUt) b = Math.max(b, D.Lc + 30); else if (fg === GLt) a = Math.min(a, -30);
+    return [(a + b) * 0.5, U.clamp((b - a) / 164, 1, 1.7)];
   }
   function playPose() {
-    var p = PLAY.slice();
+    var p = mixPose(mixPose(PLAY_L, PLAY_LO, lowK), PLAY_P, aspK);
+    for (var i = 0; i < 3; i++) p[i] = p[i + 3] + (p[i] - p[i + 3]) * fk;
     p[0] += fx; p[3] += fx;
     return p;
   }
@@ -91,7 +101,10 @@
   }
   function updateCam(dt) {
     setPoses();
-    fx = dt > 0 ? U.approach(fx, focusX(), 0.7, dt) : focusX();
+    var lk = U.sstep(7.5, 2.5, G.lv[1]);
+    lowK = dt > 0 ? U.approach(lowK, lk, 0.6, dt) : lk;
+    var fr = frameX();
+    if (dt > 0) { fx = U.approach(fx, fr[0], 0.7, dt); fk = U.approach(fk, fr[1], 0.7, dt); } else { fx = fr[0]; fk = fr[1]; }
     var tg = poseFor();
     var rate = G.camMode === 'play' ? 1.3 : 0.9;
     if (!cs || dt <= 0) cs = tg.slice();

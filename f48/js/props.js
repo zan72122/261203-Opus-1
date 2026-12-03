@@ -11,10 +11,10 @@
   var yT = D.yTop;
   var G = null, S = null;
 
-  P.WHEEL_Z = -27; P.WHEEL_Y = yT + 4.6; P.WHEEL_R = 2.7;
-  P.STAND = [60, yT, -23];
+  P.WHEEL_Z = -40; P.WHEEL_Y = yT + 4.8; P.WHEEL_R = 3.1;
+  P.STAND = [70, yT, -37];
   P.HOUSE = { L: [-6.5, yT + 4.4, -4.75], U: [D.Lc + D.recess + 5.5, yT + 4.4, -4.75] };
-  P.SHELF = [66, yT, -36];
+  P.SHELF = [56, yT, -24];
 
   /* ---------- 絵の素 ---------- */
   var puffSp, rainCloud;
@@ -100,7 +100,7 @@
       }
       return;
     }
-    drawWheel(ctx, x, wy, z - 0.7, P.WHEEL_R, v.ang * (this.sym > 0 ? -1 : 1), 0, this.col, v.open);
+    drawWheel(ctx, x, wy, z - 0.7, P.WHEEL_R, v.ang * (this.sym > 0 ? -1 : 1), -0.55, this.col, v.open);
   };
   /* ハンドル（輪・6本のスポーク・持ち手）。tilt = 0 で立つ、π/2 で地面にねる */
   function drawWheel(ctx, x, y, z, r, ang, tilt, col, glow) {
@@ -348,6 +348,11 @@
         var cur = G.currentAt(b.x), tb = G.turbAt(b.x);
         b.vx += (cur - b.vx) * 0.3 * dt; b.vz += (rnd() - 0.5) * tb * dt;
         b.vx *= Math.exp(-0.4 * dt); b.vz *= Math.exp(-0.6 * dt);
+        /* 船のかげにかくれていたら、すいている方へゆっくりながれて出てくる */
+        if (b.x + 7 > S.x && b.x - 7 < S.x + S.L && Math.abs(b.z - S.z) < 11) {
+          var room0 = S.x - (b.x > 0 && b.x < D.Lc ? D.apex + 8 : -1e3), room1 = (b.x > 0 && b.x < D.Lc ? D.Lc - 7 : 1e4) - S.x - S.L;
+          b.vx += (room1 > room0 ? 1 : -1) * 1.1 * dt;
+        }
         var nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
         if (nx + 6 > S.x && nx - 6 < S.x + S.L && Math.abs(nz - S.z) < 8.9) nz = nz < S.z ? Math.min(nz, S.z - 8.9) : Math.max(nz, S.z + 8.9);
         var GL = D.gates.low, GU = D.gates.up;
@@ -374,7 +379,7 @@
       var b = P.boxes[i];
       if ((b.z > S.z) !== far && b.st === 'float') continue;
       if (b.st !== 'float' && far) continue;
-      var c = U.hex(b.col), hw = 1.22, hl = 6.1, hh = 1.28, ty = b.tilt * hw;
+      var c = typeof b.col === 'string' ? U.hex(b.col) : b.col, hw = 1.22, hl = 6.1, hh = 1.28, ty = b.tilt * hw;
       var yMin = b.st === 'hop' ? undefined : G.levelAt(b.x);
       box3(ctx, b.x - hl, b.x + hl, b.y - hh, b.y + hh + ty * 0.3, b.z - hw, b.z + hw, c, yMin);
       if (b.st === 'away') continue;
@@ -755,8 +760,8 @@
   }
   P.hit = function (sx, sy) {
     var best = null, i;
-    if (!G.vf.popped) best = cand(best, sx, sy, G.vf.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 3.4, 44, { kind: 'valve', v: G.vf });
-    if (!G.vd.popped) best = cand(best, sx, sy, G.vd.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 3.4, 44, { kind: 'valve', v: G.vd });
+    if (!G.vf.popped) best = cand(best, sx, sy, G.vf.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 4.2, 48, { kind: 'valve', v: G.vf });
+    if (!G.vd.popped) best = cand(best, sx, sy, G.vd.x, P.WHEEL_Y - 0.6, P.WHEEL_Z, 4.2, 48, { kind: 'valve', v: G.vd });
     for (var k in P.popped) { var w = P.popped[k]; if (w && w.st !== 'hop') best = cand(best, sx, sy, w.x, w.y, w.z, 3.2, 46, { kind: 'wheel', v: w.v }); }
     best = cand(best, sx, sy, P.STAND[0], yT + 1.8, P.STAND[2], 2.4, 38, { kind: 'stand' });
     for (i = 0; i < P.rings.length; i++) if (P.rings[i].st === 'water') best = cand(best, sx, sy, P.rings[i].x, P.rings[i].y, P.rings[i].z, 1.9, 36, { kind: 'ring', r: P.rings[i] });
