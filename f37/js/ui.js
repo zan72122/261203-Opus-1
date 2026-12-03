@@ -147,31 +147,39 @@
   UI.startEnd = function (kind) {
     fx.length = 0;
     var r = Math.random, i;
-    if (kind === 'confetti') for (i = 0; i < 70; i++) fx.push({ x: 20 + r() * 9, y: 4 + r() * 4, z: -1.5 + r() * 3, vx: (r() - 0.5) * 0.3, vy: -0.35 - r() * 0.3, a: r() * 6, va: (r() - 0.5) * 6, c: ['#ffcf2e', '#ff6fa8', '#4fb7f0', '#7fd35a', '#ffffff'][i % 5], s: 0.05 + r() * 0.04, d: r() * 4 });
+    if (kind === 'confetti') for (i = 0; i < 70; i++) fx.push({ x: 20 + r() * 9, y: 4 + r() * 4, z: -1.5 + r() * 3, vx: (r() - 0.5) * 0.3, vy: -0.35 - r() * 0.3, a: r() * 6, va: (r() - 0.5) * 6, c: ['#ffcf2e', '#ff6fa8', '#4fb7f0', '#7fd35a', '#ffffff'][i % 5], s: 0.09 + r() * 0.06, d: r() * 4 });
     else if (kind === 'planes') for (i = 0; i < 6; i++) fx.push({ x: 18 - i * 1.4, y: 2.4 + r() * 1.6, z: -1 + r() * 2.5, vx: 0.7 + r() * 0.4, vy: 0, a: 0, ph: r() * 6, s: 0.22 + r() * 0.08, d: i * 1.6 });
     else if (kind === 'bubbles') for (i = 0; i < 26; i++) fx.push({ x: 20 + r() * 8, y: -0.3 - r() * 3, z: -1.5 + r() * 2.5, vx: (r() - 0.5) * 0.15, vy: 0.3 + r() * 0.25, s: 0.06 + r() * 0.12, ph: r() * 6, d: r() * 6 });
   };
-  function drawEndFx(ctx, dt) {
+  function updEndFx(dt) {
+    if (G.phase !== 'end' || !fx.length) return;
+    var e = G.ending, t = G.t;
+    for (var i = 0; i < fx.length; i++) {
+      var f = fx[i];
+      if (f.d > 0) { f.d -= dt; continue; }
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      if (e === 'confetti') { f.a += f.va * dt; if (f.y < 0.02) { f.y = 0.02; f.vy = 0; f.vx = 0; f.va = 0; } }
+      else if (e === 'planes') { f.y += Math.sin(t * 1.2 + f.ph) * 0.15 * dt; if (f.x > 31) f.x = 16; }
+      else if (e === 'bubbles') { f.x += Math.sin(t + f.ph) * 0.1 * dt; if (f.y > 6) f.y = -0.2; }
+    }
+  }
+  function drawEndFx(ctx) {
     if (G.phase !== 'end' || !fx.length) return;
     var e = G.ending, t = G.t, i;
     for (i = 0; i < fx.length; i++) {
       var f = fx[i];
-      if (f.d > 0) { f.d -= dt; continue; }
-      f.x += f.vx * dt; f.y += f.vy * dt;
+      if (f.d > 0) continue;
       var k = cam.k(f.z), sx = cam.sx(f.x, f.z), sy = cam.sy(f.y, f.z);
       if (e === 'confetti') {
-        f.a += f.va * dt; if (f.y < 0.02) { f.y = 0.02; f.vy = 0; f.vx = 0; f.va = 0; }
         ctx.save(); ctx.translate(sx, sy); ctx.rotate(f.a); ctx.scale(1, Math.cos(f.a * 1.3));
         ctx.fillStyle = f.c; ctx.fillRect(-f.s * k / 2, -f.s * k * 0.3, f.s * k, f.s * k * 0.6); ctx.restore();
       } else if (e === 'planes') {
-        f.y += Math.sin(t * 1.2 + f.ph) * 0.15 * dt; if (f.x > 31) f.x = 16;
         var s = f.s * k, tilt = Math.sin(t * 1.2 + f.ph) * 0.15;
         ctx.save(); ctx.translate(sx, sy); ctx.rotate(tilt);
         ctx.fillStyle = '#fbfaf6'; ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s, -s * 0.45); ctx.lineTo(-s * 0.6, 0); ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#d9d8d2'; ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.6, 0); ctx.lineTo(-s * 0.85, s * 0.3); ctx.closePath(); ctx.fill();
         ctx.restore();
       } else if (e === 'bubbles') {
-        f.x += Math.sin(t + f.ph) * 0.1 * dt; if (f.y > 6) { f.y = -0.2; }
         var r = f.s * k;
         ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, r, 0, U.TAU); ctx.stroke();
         ctx.fillStyle = 'rgba(200,230,255,0.12)'; ctx.fill();
@@ -181,11 +189,8 @@
   }
 
   /* ---------- 描く（いちばん上） ---------- */
-  var lastT = 0;
   UI.draw = function (ctx) {
-    var dt = Math.min(0.05, Math.max(0, G.t - lastT)); lastT = G.t;
-    if (G.sample) { if (G.sample.out > 0) G.sample.out += dt; else { G.sample.t += dt; if (G.sample.t > 6) closeSample(); } }
-    drawEndFx(ctx, dt);
+    drawEndFx(ctx);
     var h = hintTarget();
     if (h) hintAt(ctx, h.x, h.y, h.r);
     for (var i = 0; i < G.rings.length; i++) {
@@ -289,6 +294,8 @@
       else if (p.hold === 'dryer') TR.holdDryer(dt);
     }
     G.leverPos = U.approach(G.leverPos, G.lever, 10, dt);
+    if (G.sample) { if (G.sample.out > 0) G.sample.out += dt; else { G.sample.t += dt; if (G.sample.t > 6) closeSample(); } }
+    updEndFx(dt);
   };
   UI.cancelAll = function () { for (var id in ptrs) UI.up(id); };
 })(window);
