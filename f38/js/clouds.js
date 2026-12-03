@@ -162,7 +162,16 @@
     var v = wind * dir * TIME_K, i, c, half;
     for (i = 0; i < CL.list.length; i++) {
       c = CL.list[i];
-      c.x += v * (1 + c.alt / 4000) * dt;
+      if (c.hide > 0) {
+        /* わたあめになった雲は、しばらくして風上からまた流れてくる */
+        c.hide -= dt;
+        if (c.hide <= 0) { half = (cam.W * 0.5 + 40) / cam.f * c.z + c.wm * 0.6; c.x = -dir * half * 0.98; c.fadeIn = 1; c.dark = 0; c.taps = 0; }
+        continue;
+      }
+      if (c.fadeIn > 0) c.fadeIn = Math.max(0, c.fadeIn - dt / 2.5);
+      if (c.held) continue;
+      c.x += (v * (1 + c.alt / 4000) + (c.vx || 0)) * dt;
+      if (c.vx) c.vx *= Math.exp(-0.8 * dt);
       half = (cam.W * 0.5 + 40) / cam.f * c.z + c.wm * 0.6;
       if (c.x > half) c.x -= half * 2; else if (c.x < -half) c.x += half * 2;
     }
@@ -185,18 +194,57 @@
   };
   CL.tintAll = function (p) { for (var i = 0; i < CL.list.length; i++) CL.list[i].sp.lastS = -9; CL.tint(p, 99); };
 
+  CL.stormDark = 0;
   CL.draw = function (ctx, p) {
     for (var i = 0; i < CL.list.length; i++) {
       var c = CL.list[i], sp = c.sp, s = cam.f / c.z;
+      if (c.hide > 0) continue;
       var w = c.wm * s, h = w * sp.h / sp.w;
       var x = cam.sx(c.x, c.z) - w * 0.5, yb = cam.sy(c.alt, c.z);
       var y = yb - h * sp.yb;
       if (x > cam.W || x + w < 0 || y > cam.hy) continue;
       /* 遠い雲は空にとけこむ */
-      ctx.globalAlpha = 1 - 0.5 * U.sstep(7000, 22000, c.z);
+      var a0 = (1 - 0.5 * U.sstep(7000, 22000, c.z)) * (1 - (c.fadeIn || 0));
+      ctx.globalAlpha = a0;
       ctx.drawImage(sp.cache, x, y, w, h);
+      /* 雨雲・嵐の日の雲は、灰色を重ねる */
+      var dk = Math.max((c.dark || 0) * 0.72, CL.stormDark * 0.5);
+      if (dk > 0.01) {
+        if (!sp.dk) { sp.dk = U.canvas(sp.w, sp.h); tinted(sp.A, 'rgb(78,86,102)', false, sp.w, sp.h, sp.dk); }
+        ctx.globalAlpha = a0 * dk;
+        ctx.drawImage(sp.dk, x, y, w, h);
+      }
     }
     ctx.globalAlpha = 1;
+  };
+
+  /* ---------- さわる ---------- */
+  CL.rect = function (c) {
+    var sp = c.sp, s = cam.f / c.z, w = c.wm * s, h = w * sp.h / sp.w;
+    var x = cam.sx(c.x, c.z) - w * 0.5, y = cam.sy(c.alt, c.z) - h * sp.yb;
+    if (x > cam.W || x + w < 0 || y > cam.hy) return null;
+    return { x: x, y: y, w: w, h: h, cx: x + w * 0.5, cy: y + h * 0.58 };
+  };
+  /* 画面の点にある雲（近い雲が優先） */
+  CL.pick = function (px, py) {
+    var best = null, bz = 1e9;
+    for (var i = 0; i < CL.list.length; i++) {
+      var c = CL.list[i];
+      if (c.hide > 0 || c.fadeIn > 0.5) continue;
+      var r = CL.rect(c);
+      if (!r || r.w < 40) continue;
+      var dx = (px - r.cx) / (r.w * 0.42), dy = (py - r.cy) / (r.h * 0.4);
+      if (dx * dx + dy * dy < 1 && c.z < bz) { best = c; bz = c.z; }
+    }
+    return best;
+  };
+  CL.drag = function (c, dx, dy) {
+    c.x += dx * c.z / cam.f;
+    c.alt = U.clamp(c.alt - dy * c.z / cam.f, 600, 2700);
+  };
+  CL.darkCount = function () { var n = 0; for (var i = 0; i < CL.list.length; i++) if (CL.list[i].dark > 0.9 && !(CL.list[i].hide > 0)) n++; return n; };
+  CL.resetPlay = function () {
+    for (var i = 0; i < CL.list.length; i++) { var c = CL.list[i]; c.dark = 0; c.taps = 0; c.vx = 0; c.held = false; if (c.hide > 0) { c.hide = 0; c.fadeIn = 1; } }
   };
 
   /* 雲の影が地面に落ちる場所（世界の x, z）と大きさ。cb(xg, zg, wm, alpha) */
