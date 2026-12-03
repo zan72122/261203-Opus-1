@@ -81,10 +81,9 @@
     this.chainOn = onChain;
     var stZone = TR.inRange(s, M.stationStart - 1, M.stationEnd + 6);
     var bZone = !stZone && TR.inRange(s, M.stationEnd + 6, M.liftStart - 2);
-    var mu = TN.mu + (this.loadMu || 0);
+    var mu = TN.mu + (this.loadMu || 0), vIn = v, drive = false;
     if (Math.abs(v) > 0.05) v += (aG - mu * Math.sign(v) - TN.drag * v * Math.abs(v)) * dt;
     else if (Math.abs(aG) > mu * 1.3) v += (aG - mu * Math.sign(aG)) * dt;
-    else v = 0;
     /* さわって押す力 */
     if (this.imp) {
       var take = Math.sign(this.imp) * Math.min(Math.abs(this.imp), 14 * dt);
@@ -94,19 +93,23 @@
     if (this.revHold && !onChain) v -= 4.5 * dt;
     /* 駅のタイヤ・送りのタイヤ（うしろ向きのときは空回り） */
     var motorOK = !(G && G.motor && G.motor.broken);
-    if (stZone && !this.revMode && v < TN.tire) v = toward(v, TN.tire, 0.9, 3, dt);
+    if (this.imp || this.goHold || this.revHold) drive = true;
+    if (stZone && !this.revMode && v < TN.tire) { v = toward(Math.max(v, Math.min(vIn, TN.tire)), TN.tire, 0.9, 3, dt); drive = true; }
     if (bZone && !this.revMode) {
-      if (motorOK) { if (v < TN.boost) v = toward(v, TN.boost, 1.4, 3, dt); }
+      if (motorOK) { if (v < TN.boost) { v = toward(Math.max(v, Math.min(vIn, TN.boost)), TN.boost, 1.4, 3, dt); drive = true; } }
       else v = toward(v, 0, 1.2, 1.2, dt);
     }
-    /* チェーン */
+    /* チェーン（重力より強い） */
     if (onChain) {
       var cs = G ? G.chainSpeed() : TN.chain;
-      if (cs > 0) { if (v < cs) v = toward(v, cs, 2.5, 2.5, dt); }
-      else if (cs < 0) v = toward(v, cs, 2, 2, dt);
-      else if (G && G.motor.broken && G.motor.slipT > 1.4) v = toward(v, -1.1, 0.5, 1.5, dt);  /* 爪がすべって、ゆっくり下がる */
+      drive = true;
+      if (cs > 0) { if (v < cs) v = toward(Math.max(v, Math.min(vIn, cs)), cs, 2.5, 2.5, dt); }
+      else if (cs < 0) v = toward(vIn, cs, 2, 2, dt);
+      else if (G && G.motor.broken && G.motor.slipT > 1.4) v = toward(vIn, -1.1, 0.5, 1.5, dt);  /* 爪がすべって、ゆっくり下がる */
       else if (v < 0) v = 0;  /* 逆走止めの爪 */
     }
+    /* 止まっていて、押す力もなく、坂もゆるい：そのまま */
+    if (!drive && Math.abs(v) < 0.04 && Math.abs(aG) <= mu * 1.3) v = 0;
     /* ブレーキ（どこでも止められる） */
     if (this.brake) {
       var dec = (this.brake === 2 ? 9 : 4.2) + Math.abs(aG);
@@ -201,7 +204,10 @@
     if (v < 0 && this.revMode && !r.revDrop && TR.inRange(c, M.liftEnd + 4, M.dropBottom0 - 6)) { r.revDrop = true; emit('revDrop'); }
     if (v < -0.2 && this.revMode) r.rev = true;
     /* 坂で止まって、うしろへ戻りはじめた */
-    if (v0 > 0.03 && v < -0.03 && !this.revMode && !this.rolling) {
+    if (v > 0.3) this.wasFwd = true;
+    if (this.revMode) this.wasFwd = false;
+    if (this.wasFwd && v < -0.08 && !this.revMode && !this.rolling) {
+      this.wasFwd = false;
       this.rolling = true; this.stallS = this.s; r.rollbacks++;
       emit(this.chainOn ? 'slip' : 'rollback', { s: c });
     }
@@ -213,18 +219,18 @@
     var vn = G && G.vNormAt ? G.vNormAt(c) : 8, risk = 0, kind = '';
     var inCurveR = TR.inRange(c, M.turnR + 2, M.liftStart - 4), inCurveL = TR.inRange(c, M.turnL + 4, M.valley1 - 4);
     if ((inCurveR || inCurveL) && v > 0) {
-      var x = v / Math.max(4, vn);
-      if (x > 1.22) { risk = U.sat((x - 1.22) / 0.4); kind = 'curve'; }
+      var x = v / Math.max(6.8, vn);
+      if (x > 1.12) { risk = U.sat((x - 1.12) / 0.33); kind = 'curve'; }
     }
     if (TR.inRange(c, M.hop - 9, M.hop + 7) && v > vn * 1.1 && v > 6) { var ra = U.sat((v / vn - 1.1) / 0.3); if (ra > risk) { risk = ra; kind = 'air'; } }
     var o = TR.at(c, FR);
     if (o.u[1] < -0.55 && Math.abs(v) < 6) { var ru = U.sat(1 - Math.abs(v) / 6); if (ru > risk) { risk = ru; kind = 'upside'; } }
     if (this.brake === 2 && Math.abs(this.acc) > 6 && Math.abs(v) > 2) { risk = 1; kind = 'lurch'; this.lean = 1; }
-    if (Math.abs(v) > 26) { var rw = U.sat((Math.abs(v) - 26) / 5); if (rw > risk) { risk = rw; kind = 'wind'; } }
+    var over = Math.abs(v) - Math.max(22, vn * 1.15);
+    if (over > 0) { var rw = U.sat(over / 4); if (rw > risk) { risk = rw; kind = 'wind'; } }
     this.risk = risk; this.riskKind = kind;
     if (kind === 'air' && risk > 0.4) r.airtime = true;
-    if (Math.abs(v) > 27) r.super = true;
-    this.hair = Math.max(this.hair, U.sat((Math.abs(v) - 24) / 6));
+    if (over > 1.5) { r.super = true; this.hair = Math.max(this.hair, U.sat(over / 4)); }
   };
 
   /* 駅を出て、最後の車両が駅をはなれたか */

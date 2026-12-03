@@ -104,7 +104,6 @@
     return [Math.atan2(dx, dz), Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))];
   }
   var dbgCam = (JC.param('cam', '') || '').split(',').map(parseFloat);
-  var WHEEL = [120, 31, 380];
   function applyCam() {
     var c = G.cam;
     if (dbgCam.length >= 4) { c.x = dbgCam[0]; c.y = dbgCam[1]; c.z = dbgCam[2]; c.fov = dbgCam[3]; }
@@ -119,9 +118,10 @@
     if (k > 0.001 && G.trains) {
       var tr = G.trains[G.feature], o = TR.at(tr.carS(0) + 0.15, F2);
       var px = o.p[0] + o.u[0] * 1.75, py = o.p[1] + o.u[1] * 1.75, pz = o.p[2] + o.u[2] * 1.75;
-      var base = Math.atan2(o.t[0], o.t[2]), wy = Math.atan2(WHEEL[0] - px, WHEEL[2] - pz);
-      var pan = U.smooth((G.view.t - 0.8) / 6.5), yawP = base + U.angDiff(base, wy) * pan + 0.12 * Math.sin(G.view.t * 0.25) * pan;
-      var pitchP = -0.1 - 0.06 * (1 - pan);
+      /* 奥の森と観覧車の方を見て → ゆっくり前（ループの方）へ見わたす */
+      var base = Math.atan2(o.t[0], o.t[2]), far = Math.atan2(-o.s[0], -o.s[2]), pan = U.smooth((G.view.t - 2.5) / 6);
+      var yawP = base + U.angDiff(base, far) * (0.85 - 0.6 * pan);
+      var pitchP = -0.1 - 0.2 * pan;
       cam.x = U.lerp(cam.x, px, k); cam.y = U.lerp(cam.y, py, k); cam.z = U.lerp(cam.z, pz, k);
       cam.yaw = cam.yaw + U.angDiff(cam.yaw, yawP) * k; cam.pitch = U.lerp(cam.pitch, pitchP, k); cam.fov = U.lerp(cam.fov, 64, k);
     }
@@ -139,11 +139,19 @@
     var f = G.finale;
     if (f && f.t < 5.5 && (f.tr.state === 'hold' || f.tr.state === 'load' || f.tr.state === 'enter')) return { p: trainMid(f.tr, [0, 0, 0]), fov: 24, w: 1 };
     if (G.look && G.look.t > 0) {
-      var lp = G.look.p, home = [-24, 1.7, -46], d = U.norm([home[0] - lp[0], 0, home[2] - lp[2]]);
-      return { p: lp.slice(), fov: 38, pos: [lp[0] + d[0] * 15, 1.7, lp[2] + d[2] * 15], w: 1 };
+      var lp = G.look.p, home = [-24, 1.7, -46], d = U.norm([home[0] - lp[0], 0, home[2] - lp[2]]), dd = Math.max(15, lp[1] * 1.4);
+      return { p: lp.slice(), fov: 38 + Math.min(14, lp[1] * 0.5), pos: [lp[0] + d[0] * dd, 1.7, lp[2] + d[2] * dd], w: 1 };
     }
-    if (G.motor.broken && tr.state === 'run' && tr.chainOn) { var m = trainMid(tr, [0, 0, 0]); return { p: [U.lerp(m[0], G.motor.p[0], 0.6), U.lerp(m[1], G.motor.p[1], 0.6), U.lerp(m[2], G.motor.p[2], 0.6)], fov: 36, w: 0.85 }; }
-    if (G.focusT > 0) { for (var i = 0; i < 2; i++) if (G.trains[i].state === 'load') return { p: trainMid(G.trains[i], [0, 0, 0]), fov: 30, w: 0.9 }; }
+    if (G.motor.broken && tr.state === 'run' && (tr.chainOn || TR.inRange(tr.s, TR.mark.turnR, TR.mark.liftEnd))) {
+      /* 列車とモーターが両方入るように、まんなかを見て広く */
+      var m = trainMid(tr, [0, 0, 0]), mo = G.motor.p, c = G.cam;
+      var d1 = U.norm([m[0] - c.x, m[1] - c.y, m[2] - c.z]), d2 = U.norm([mo[0] - c.x, mo[1] + 1 - c.y, mo[2] - c.z]);
+      var ang = Math.acos(U.clamp(U.dot(d1, d2), -1, 1)) / U.D2R;
+      return { p: [(m[0] + mo[0]) / 2, (m[1] + mo[1] + 1) / 2, (m[2] + mo[2]) / 2], fov: U.clamp(ang * 1.5 + 12, 34, 74), w: 1 };
+    }
+    /* 止めている・坂で戻っている：列車に寄って、乗っている人の顔を見せる */
+    if (tr.state === 'run' && !G.view.on && ((tr.held && tr.brakeT > 0.3) || tr.rolling) && !tr.chainOn) return { p: trainMid(tr, [0, 0, 0]), fov: tr.rolling ? 30 : 22, w: 1 };
+    if (G.focusT > 0) { for (var i = 0; i < 2; i++) if (G.trains[i].state === 'load') return { p: trainMid(G.trains[i], [0, 0, 0]), fov: 21, w: 1 }; }
     return null;
   }
   function updateCam(dt) {
@@ -242,7 +250,7 @@
       if (G.motor.heat >= 1) breakMotor();
       return;
     }
-    var k = inStartZone(tr) ? 1.7 : 2.0;
+    var k = 2.4;
     if (tr.v < -0.2 && !tr.revMode) k = 2.6;  /* 戻りはじめたら「がんばれ」 */
     tr.imp += k; tr.ride.pushes++;
     fx('whoosh', tr, 1);
@@ -290,7 +298,7 @@
 
   /* 列車からの知らせ */
   G.trainEvent = function (tr, name, d) {
-    G.events.push({ t: G.t, e: name, train: idx(tr) });
+    if (name !== 'crest' && name !== 'loopTop') G.events.push({ t: G.t, e: name, train: idx(tr) });
     if (name === 'rollback' || name === 'slip') { emote(tr, 'oops', 2.6); snd('oops'); award('rollback'); }
     else if (name === 'recover') { emote(tr, 'yay', 2.6); snd('yay'); award('recover'); }
     else if (name === 'revLoop') { tr.dizzy = 1; emote(tr, 'dizzy', 3.5); snd('yay'); award('revloop'); }
@@ -355,7 +363,7 @@
       tr = G.trains[i]; var ot = G.trains[1 - i];
       if (tr.state !== 'load') continue;
       if (!G.started) { if (G.t >= G.AUTO) dispatch(i); }
-      else if (ot.state === 'hold' || (ot.state === 'brake' && TR.ahead(ot.s, TR.mark.brakeStop) < 6)) {
+      else if (ot.state === 'hold') {
         G.readyT += dt;
         var busy = (G.finale && G.finale.t < 5) || (JC.items && JC.items.busy());
         if (G.readyT > 3 && G.idleT > 7 && !busy) dispatch(i);

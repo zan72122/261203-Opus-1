@@ -345,7 +345,7 @@
   UI.dt = 0; UI.hint = null;
   UI.draw = function (ctx, dt) {
     var G = JC.game, t = G.t;
-    UI.dt = dt;
+    UI.dt = U.clamp(t - (UI.lastT === undefined ? t : UI.lastT), 0, 0.1); UI.lastT = t;
     UI.layout();
     povOverlay(ctx, G, t);
     for (var i = 0; i < G.trains.length; i++) drawEmote(ctx, G.trains[i], t);

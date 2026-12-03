@@ -103,7 +103,7 @@
     it.vel = [o.t[0] * v * fw + out[0] * side, o.t[1] * v * fw + up, o.t[2] * v * fw + out[2] * side];
     it.spin = (Math.random() - 0.5) * 8; it.t = 0; it.from = tr; it.tr = null; it.car = -1;
     it.state = it.k === 'balloon' ? 'float' : 'fall';
-    it.hover = 34 + Math.random() * 14;
+    it.hover = 17 + Math.random() * 8;
     foundEpisode = true;
     JC.game.itemFell(tr, it);
     JC.game.snd(it.k === 'balloon' ? 'floaty' : 'whee');
@@ -271,9 +271,9 @@
     for (var i = 0; i < tr.cargo.length; i++) {
       var it = tr.cargo[i];
       if (it.car !== ci || it.state !== 'car') continue;
-      var lift = it.k === 'balloon' ? 1.0 : 0.25, q = P(-0.82, 0, 1.0 + lift);
+      var lift = it.k === 'balloon' ? 1.3 : 0.4, q = P(-0.82, 0, 1.0 + lift);
       var wob = it.wob > 0 ? Math.sin(JC.game.t * 40 + i) * 0.35 * it.wob : 0;
-      var size = SIZE[it.k] * k * (1 + 0.15 * Math.sin(it.wig * 20) * it.wig);
+      var size = SIZE[it.k] * 1.5 * k * (1 + 0.15 * Math.sin(it.wig * 20) * it.wig);
       if (it.k === 'balloon') {
         var base = P(-0.82, 0, 1.0); ctx.strokeStyle = '#6a6a6a'; ctx.lineWidth = Math.max(0.5, 0.02 * k);
         ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(q.x, q.y + size * 0.45); ctx.stroke();

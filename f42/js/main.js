@@ -141,6 +141,7 @@
     if (!last) last = now;
     var dt = Math.min(0.05, (now - last) / 1000); last = now; uiDt = dt;
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) V.resize(); }
+    if (JC.paused) { render(); return; }  /* 確認用：外から1コマずつ進める */
     var a = g.performance.now();
     var steps = speed > 1 ? Math.round(speed) : 1;
     for (var s = 0; s < steps; s++) { if (autotap) autoTap(dt); step(dt); }
