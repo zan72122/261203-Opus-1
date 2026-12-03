@@ -42,6 +42,20 @@
     T.aimYaw = 0; T.aimPitch = 12 * D;   /* 放水銃の向き */
     T.nozzleOpen = 0;
     T.t = 0;
+    /* 遊びのための状態 */
+    T.lad = 0;         /* はしごの段階 0（しまう）..1（起きる）..4（いちばん伸びる） */
+    T.tilt = 0;        /* 車の傾き（ジャッキなしではしごを上げたとき）rad */
+    T.dust = 0;        /* 車のよごれ 0..1 */
+    T.wet = 0;         /* 車のぬれ 0..1 */
+    T.shine = 0;       /* ピカピカの光 0..1 */
+    T.gloss = 0;       /* 洗ったあとのつや 0..1 */
+    T.smoke = 0;       /* 油圧が熱くなって出る湯気 0..1 */
+    T.umb = 0;         /* 地上の隊員の傘 0..1 */
+    T.wave = 0;        /* 地上の隊員が手をふる残り時間 */
+    T.shake = 0;       /* 放水銃のふるえ */
+    T.hosePop = 0;     /* 送水口のホースが外れている 0..1 */
+    T.coneFall = [0, 0, 0, 0];
+    T.flag = 0;        /* バスケットの隊員が旗をふる */
   };
   T.reset();
 
@@ -65,8 +79,18 @@
   T.nozzle = function () {
     var b = T.basket(), cy = Math.cos(T.aimYaw), sy = Math.sin(T.aimYaw), cp = Math.cos(T.aimPitch), sp = Math.sin(T.aimPitch);
     var L = 0.75, bx = b.x1 + 0.05, by = b.y + 1.12;
-    return { x: bx + L * cp * cy, y: by + L * sp, z: ZT + WID * 0.5 - 0.35 - L * cp * sy, dx: cp * cy, dy: sp, dz: -cp * sy, bx: bx, by: by };
+    var n = { x: bx + L * cp * cy, y: by + L * sp, z: ZT + WID * 0.5 - 0.35 - L * cp * sy, dx: cp * cy, dy: sp, dz: -cp * sy, bx: bx, by: by };
+    /* 車が傾いているときは、口の位置と向きも回す */
+    if (Math.abs(T.tilt) > 1e-4) {
+      var c = Math.cos(T.tilt), s = Math.sin(T.tilt), px = TILT_P.x, qx = n.x - px, qy = n.y, dx = n.dx, dy = n.dy;
+      n.x = px + c * qx - s * qy; n.y = s * qx + c * qy;
+      n.dx = c * dx - s * dy; n.dy = s * dx + c * dy;
+    }
+    return n;
   };
+  /* 傾くときの支点：前輪が地面につくところ */
+  var TILT_P = { x: XF - 1.4, y: 0 };
+  T.TILT_P = TILT_P;
 
   /* ========== 描画 ========== */
   /* lx（前からの距離、後ろへ +）と y で描く面：奥行き z */
@@ -300,6 +324,73 @@
     /* 泥よけ */
     ctx.fillStyle = F([0.08, 0.08, 0.09]);
     ctx.fillRect(WHEEL[1].lx + 0.62, 0.2, 0.05, 0.6);
+    bodyFx(ctx);
+  }
+
+  /* よごれ・ぬれ・つや・ピカピカ（車体の側面の上に重ねる） */
+  var specks = null, drips = null, stars = null;
+  function makeFx() {
+    var r = U.rng(5252), i;
+    specks = [];
+    for (i = 0; i < 220; i++) {
+      var y = 0.45 + Math.pow(r(), 2.6) * 2.2, lx = r.range(0.1, LEN - 0.1);
+      if (lx < 2.62 && y > 2.9) continue;
+      specks.push([lx, y, r.range(0.02, 0.06) * (1.4 - 0.5 * U.sat((y - 0.45) / 2)), r.range(0.4, 1)]);
+    }
+    drips = [];
+    for (i = 0; i < 30; i++) drips.push([r.range(0.2, LEN - 0.2), r(), r.range(0.25, 0.5), r.range(1.4, 2.4)]);
+    stars = [];
+    for (i = 0; i < 14; i++) stars.push([r.range(0.3, LEN - 0.4), r.range(0.9, 2.7), r(), r.range(0.12, 0.22)]);
+  }
+  function star4(ctx, x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y - s);
+    ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y + s); ctx.fill();
+  }
+  T.star4 = star4;
+  function bodyFx(ctx) {
+    if (!specks) makeFx();
+    var i, t = T.t;
+    if (T.dust > 0.02) {
+      ctx.fillStyle = 'rgba(122,98,66,1)';
+      for (i = 0; i < specks.length; i++) {
+        var q = specks[i];
+        if (q[3] > T.dust * 1.15) continue;
+        ctx.globalAlpha = 0.5 * U.sat(T.dust * 1.6) * q[3];
+        ctx.beginPath(); ctx.arc(q[0], q[1], q[2], 0, U.TAU); ctx.fill();
+      }
+      /* 下のほうの、うすい泥のくもり */
+      var dg = ctx.createLinearGradient(0, 0.4, 0, 1.6);
+      dg.addColorStop(0, 'rgba(120,96,64,' + (0.32 * T.dust).toFixed(3) + ')'); dg.addColorStop(1, 'rgba(120,96,64,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = dg; ctx.fillRect(0, 0.4, LEN, 1.2);
+    }
+    if (T.gloss > 0.02 || T.wet > 0.02) {
+      /* つや：空の光の帯 */
+      var gk = Math.max(T.gloss * 0.6, T.wet);
+      var gg = ctx.createLinearGradient(0, 2.4, 0, 1.5);
+      gg.addColorStop(0, 'rgba(255,255,255,' + (0.28 * gk * (0.4 + 0.6 * SK.sunI)).toFixed(3) + ')'); gg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = gg; ctx.fillRect(0.05, 1.5, LEN - 0.1, 0.9);
+    }
+    if (T.wet > 0.02) {
+      /* たれていく水のすじ */
+      ctx.strokeStyle = 'rgba(235,245,255,1)'; ctx.lineCap = 'round';
+      for (i = 0; i < drips.length; i++) {
+        var d = drips[i], u = (t * d[2] + d[1]) % 1, y0 = d[3] - u * (d[3] - 0.5);
+        ctx.globalAlpha = 0.55 * T.wet * (1 - u);
+        ctx.lineWidth = 0.035;
+        ctx.beginPath(); ctx.moveTo(d[0], y0 + 0.22); ctx.lineTo(d[0], y0); ctx.stroke();
+        ctx.beginPath(); ctx.arc(d[0], y0, 0.035, 0, U.TAU); ctx.fillStyle = 'rgba(240,248,255,1)'; ctx.fill();
+      }
+    }
+    if (T.shine > 0.02) {
+      ctx.fillStyle = 'rgba(255,255,250,1)';
+      for (i = 0; i < stars.length; i++) {
+        var st = stars[i], tw = Math.max(0, Math.sin(t * 2.6 + st[2] * 20));
+        ctx.globalAlpha = T.shine * tw;
+        star4(ctx, st[0], st[1], st[3] * (0.5 + tw * 0.8));
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /* --- ターンテーブルと操作台 --- */
@@ -328,6 +419,27 @@
     ctx.fillStyle = U.css(U.mix3(SK.lit([0.7, 0.45, 0.05], 0, 0, -1), [1, 0.85, 0.3], fl));
     rr(ctx, 7.25, y0 + 0.62, 0.16, 0.2, 0.05); ctx.fill();
   }
+  /* 油圧が熱くなったときの白い湯気（ふわふわ上がる） */
+  function drawSmoke(ctx) {
+    if (T.smoke < 0.02) return;
+    cam.screen(ctx);
+    var lift = T.lift();
+    /* もくもく：明るい背景でも見えるように、ふちを少し灰色に */
+    for (var i = 0; i < 9; i++) {
+      var u = (T.t * 0.32 + i / 9) % 1;
+      cam.P(X(8.3) + Math.sin(i * 2.3 + T.t) * 0.35 + u * 0.9, 3.1 + lift + u * 3.0, ZT + 0.3, o);
+      var r = (0.35 + u * 0.95) * o.s * (0.6 + 0.4 * T.smoke);
+      var a = Math.min(1, 0.95 * T.smoke * (1 - u) * U.sstep(0, 0.12, u));
+      var gr = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, r);
+      gr.addColorStop(0, 'rgba(255,255,255,' + a.toFixed(3) + ')');
+      gr.addColorStop(0.55, 'rgba(244,246,250,' + (a * 0.85).toFixed(3) + ')');
+      gr.addColorStop(0.8, 'rgba(160,168,182,' + (a * 0.35).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(160,168,182,0)');
+      ctx.fillStyle = gr; ctx.fillRect(o.x - r, o.y - r, r * 2, r * 2);
+    }
+  }
+  T.smokePos = function () { return { x: X(8.3) + 0.3, y: 3.9 + T.lift(), z: ZT + 0.3 }; };
+
   /* はしごの根元の台（支点の左右の板）—はしごの面に描く */
   function drawBracket(ctx) {
     body(ctx, ZL - 0.05);
@@ -434,13 +546,24 @@
     ctx.beginPath(); ctx.moveTo(tp.x + 0.12, tp.y + 0.12); ctx.lineTo(b.x0 + 0.05, b.y + 0.15); ctx.stroke();
     /* 隊員（バスケットの中） */
     var nz = T.nozzle();
-    person(ctx, b.x0 + 0.62, b.y + 0.12, 1, Math.atan2(nz.dy, nz.dx), true);
+    var arm = T.flag > 0 ? 1.6 + 0.35 * Math.sin(T.t * 9) : Math.atan2(nz.dy, nz.dx);
+    person(ctx, b.x0 + 0.62, b.y + 0.12, 1, arm, true);
+    if (T.flag > 0) {
+      /* 小さな旗をふる */
+      var ax = b.x0 + 0.62 + 0.12 + Math.cos(arm - 0.35) * 0.56, ay = b.y + 0.12 + 1.3 + Math.sin(arm - 0.35) * 0.56;
+      ctx.strokeStyle = F([0.3, 0.3, 0.32]); ctx.lineWidth = 0.03;
+      ctx.beginPath(); ctx.moveTo(ax, ay - 0.1); ctx.lineTo(ax, ay + 0.7); ctx.stroke();
+      var wv = Math.sin(T.t * 9) * 0.08;
+      ctx.fillStyle = F([0.98, 0.84, 0.18]);
+      ctx.beginPath(); ctx.moveTo(ax, ay + 0.7); ctx.quadraticCurveTo(ax + 0.25, ay + 0.62 + wv, ax + 0.5, ay + 0.66 + wv); ctx.lineTo(ax + 0.48, ay + 0.36 + wv); ctx.quadraticCurveTo(ax + 0.25, ay + 0.34 - wv, ax, ay + 0.4); ctx.fill();
+    }
     /* 放水銃 */
     cam.plane(ctx, zB + 0.1);
     var L = 0.75, apc = Math.cos(T.aimPitch) * Math.cos(T.aimYaw);
     ctx.save(); ctx.translate(nz.bx, nz.by);
     ctx.fillStyle = F([0.30, 0.31, 0.33]);
     ctx.fillRect(-0.06, -0.62, 0.12, 0.6);
+    if (apc < 0) ctx.scale(-1, 1);
     ctx.rotate(Math.atan2(Math.sin(T.aimPitch), Math.max(0.2, Math.abs(apc))));
     var len = L * Math.max(0.35, Math.hypot(apc, Math.sin(T.aimPitch)));
     ctx.fillStyle = F([0.78, 0.10, 0.10]);
@@ -506,12 +629,33 @@
     ctx.fillStyle = F(RED); ctx.fillRect(-0.15, 1.6, 0.3, 0.03);
     ctx.restore();
   }
+  var OPX = X(LEN + 0.55), OPZ = ZT - 0.9;
+  T.OP = { x: OPX, z: OPZ };
   function drawOperator(ctx) {
     /* 車の後ろの地面に立って、はしごを見守る隊員（安全の係） */
-    var z = ZT - 0.9;
+    var z = OPZ;
     cam.plane(ctx, z);
-    var x = X(LEN + 0.55), a = U.lerp(-1.25, 0.55, T.op);
+    var x = OPX, a = U.lerp(-1.25, 0.55, T.op);
+    if (T.umb > 0.05) a = U.lerp(a, 1.25, U.sat(T.umb * 2));
+    if (T.wave > 0) a = 1.35 + 0.45 * Math.sin(T.t * 11);
     person(ctx, x, 0, 1, a, false);
+    if (T.umb > 0.02) umbrella(ctx, x + 0.18, 1.3, U.easeOut(T.umb));
+  }
+  /* 黄色い傘（ひらくとき、ぽんと広がる） */
+  function umbrella(ctx, x, y, k) {
+    var top = y + 0.95, w = 0.85 * k, h = 0.42 * (0.3 + 0.7 * k);
+    ctx.strokeStyle = F([0.25, 0.25, 0.27]); ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, top + 0.12); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x - 0.07, y, 0.07, 0, Math.PI, true); ctx.stroke();
+    var c1 = SK.litCss([0.99, 0.80, 0.12], -0.3, 0.7, -0.6), c2 = SK.litCss([0.99, 0.62, 0.10], 0.2, 0.3, -0.9);
+    var n = 6;
+    for (var i = 0; i < n; i++) {
+      var a0 = x - w + (2 * w) * i / n, a1 = x - w + (2 * w) * (i + 1) / n;
+      ctx.fillStyle = i % 2 ? c2 : c1;
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(a0, top - h * (1 - Math.pow((a0 - x) / Math.max(0.01, w), 2) * 0.15));
+      ctx.quadraticCurveTo((a0 + a1) * 0.5, top - h - 0.09 * k, a1, top - h * (1 - Math.pow((a1 - x) / Math.max(0.01, w), 2) * 0.15));
+      ctx.closePath(); ctx.fill();
+    }
   }
 
   /* ---- 地面に寝ているホース（ポンプ車から送水口へ）。ふくらむと丸くなる ---- */
@@ -539,7 +683,7 @@
         var u = i / 14, m = 1 - u, c0 = m * m * m, c1 = 3 * m * m * u, c2 = 3 * m * u * u, c3 = u * u * u;
         rise.push([c0 * P0[0] + c1 * P1[0] + c2 * P2[0] + c3 * P3[0], c0 * P0[1] + c1 * P1[1] + c2 * P2[1] + c3 * P3[1], c0 * P0[2] + c1 * P1[2] + c2 * P2[2] + c3 * P3[2], 1 - u]);
       }
-      hoses.push({ pts: pts, rise: rise, inlet: [xi, INLET_Y, zi] });
+      hoses.push({ pts: pts, rise: rise, inlet: [xi, INLET_Y, zi], g: [xg, zg], P: [P0, P1, P2, P3] });
     }
   };
   T.drawHoses = function (ctx) {
@@ -563,8 +707,14 @@
         ctx.strokeStyle = SK.litCss([0.98, 0.98, 0.95], -0.3, 0.9, -0.3, 1, 0.8 * fill);
         strokeGround(ctx, pts, width * 0.35, rad * 1.7);
       }
-      /* 金具（まちの式の結合金具：銀の輪と、つかむための突起） */
+      /* 外れたホース：口から外れて地面でくねくね（直すときは口へもどっていく） */
+      var popped = h === 0 && T.hosePop > 0.001;
       var e = H.inlet;
+      if (popped) {
+        drawLooseHose(ctx, H, width, rad, lift);
+        continue;
+      }
+      /* 金具（まちの式の結合金具：銀の輪と、つかむための突起） */
       cam.P(e[0], e[1] + lift, e[2] - 0.05, o2);
       var rr = 0.07 * o2.s;
       ctx.fillStyle = F([0.30, 0.30, 0.32]);
@@ -594,6 +744,44 @@
       }
     }
   };
+  /* 外れた口の位置（世界） */
+  T.hoseEnd = function () {
+    var H = hoses[0], k = U.smooth(T.hosePop), wig = Math.sin(T.t * 5.3) * 0.25 * k;
+    var ex = H.g[0] + 1.0 + wig, ey = 0.14, ez = H.g[1] - 0.8 + Math.cos(T.t * 4.1) * 0.15 * k;
+    var lift = T.lift(), e = H.inlet;
+    return { x: U.lerp(e[0], ex, k), y: U.lerp(e[1] + lift, ey, k), z: U.lerp(e[2] - 0.08, ez, k) };
+  };
+  function drawLooseHose(ctx, H, width, rad, lift) {
+    var E = T.hoseEnd(), g0 = H.g, i;
+    /* 地面の点から外れた口まで：ゆるい曲線 */
+    var P0 = [g0[0], 0, g0[1]], P3 = [E.x, E.y, E.z], P1 = [g0[0] + 0.5, 0.05, g0[1] - 0.1], P2 = [E.x - 0.4, E.y + 0.1, E.z + 0.3];
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (var pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass === 0 ? SK.litCss([0.86, 0.85, 0.80], 0, 0.6, -0.8) : SK.litCss([0.97, 0.97, 0.94], -0.4, 0.8, -0.4, 1, 0.55);
+      var prev = null;
+      for (i = 0; i <= 12; i++) {
+        var u = i / 12, m = 1 - u, c0 = m * m * m, c1 = 3 * m * m * u, c2 = 3 * m * u * u, c3 = u * u * u;
+        cam.P(c0 * P0[0] + c1 * P1[0] + c2 * P2[0] + c3 * P3[0], c0 * P0[1] + c1 * P1[1] + c2 * P2[1] + c3 * P3[1] + rad, c0 * P0[2] + c1 * P1[2] + c2 * P2[2] + c3 * P3[2], o);
+        if (prev) {
+          ctx.lineWidth = (pass === 0 ? width : width * 0.3) * (o.s + prev.s) * 0.5;
+          ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(o.x, o.y); ctx.stroke();
+        }
+        prev = { x: o.x, y: o.y, s: o.s };
+      }
+    }
+    /* 金具 */
+    cam.P(E.x, E.y, E.z, o2);
+    var r2 = 0.07 * o2.s;
+    ctx.fillStyle = SK.litCss([0.80, 0.81, 0.83], -0.2, 0.5, -0.8);
+    ctx.beginPath(); ctx.arc(o2.x, o2.y, r2, 0, U.TAU); ctx.fill();
+    ctx.fillStyle = F([0.30, 0.30, 0.32]);
+    ctx.beginPath(); ctx.arc(o2.x, o2.y, r2 * 0.55, 0, U.TAU); ctx.fill();
+    /* 送水口の空いた口 */
+    var e = H.inlet;
+    cam.P(e[0], e[1] + lift, e[2] - 0.02, o3);
+    ctx.fillStyle = F([0.18, 0.18, 0.2]);
+    ctx.beginPath(); ctx.arc(o3.x, o3.y, 0.06 * o3.s, 0, U.TAU); ctx.fill();
+  }
   function strokeGround(ctx, pts, w, y) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     /* 遠近で太さが変わるので、いくつかに分けて描く */
@@ -610,8 +798,9 @@
 
   /* カラーコーン（訓練の場所を囲う） */
   var cones = [[-17.6, 21.2], [-12.8, 21.0], [-7.4, 21.0], [-3.2, 21.3]];
-  function drawCone(ctx, x, z) {
+  function drawCone(ctx, x, z, fall) {
     cam.plane(ctx, z);
+    if (fall > 0.001) { ctx.translate(x + 0.16 * U.sat(fall * 2), 0); ctx.rotate(-1.38 * U.easeOut(fall)); ctx.translate(-x - 0.16 * U.sat(fall * 2), 0); }
     ctx.fillStyle = F([0.15, 0.15, 0.15]);
     ctx.fillRect(x - 0.2, 0, 0.4, 0.04);
     var gr = ctx.createLinearGradient(x - 0.15, 0, x + 0.15, 0);
@@ -662,6 +851,8 @@
   /* ========== まとめて描く ========== */
   /* 奥の物（奥のアウトリガー・ターンテーブル）→ 車体 → はしご → 手前の物 */
   T.draw = function (ctx, lod) {
+    var tl = Math.abs(T.tilt) > 1e-4;
+    if (tl) cam.setRot(T.tilt, TILT_P.x, TILT_P.y);
     outrigger(ctx, JACK[0], false); outrigger(ctx, JACK[1], false);
     drawTurntable(ctx);
     drawBracket(ctx);
@@ -671,9 +862,12 @@
     drawBody(ctx, lod);
     cabFront(ctx);
     outrigger(ctx, JACK[0], true); outrigger(ctx, JACK[1], true);
+    drawSmoke(ctx);
+    if (tl) cam.setRot(0);
     drawOperator(ctx);
   };
-  T.drawCones = function (ctx) { for (var i = 0; i < cones.length; i++) drawCone(ctx, cones[i][0], cones[i][1]); };
+  T.drawCones = function (ctx) { for (var i = 0; i < cones.length; i++) drawCone(ctx, cones[i][0], cones[i][1], T.coneFall[i]); };
+  T.cones = cones;
 
   /* 作業灯・赤色灯の光（夕方は目立つ） */
   T.drawGlow = function (ctx) {
@@ -707,5 +901,10 @@
     cam.P(X(LEN), 0, ZT, o); cam.P(XF, 3.4 + lift, ZT, o2);
     return { x0: o.x, y0: o2.y, x1: o2.x, y1: o.y };
   };
+  /* 画面の上の位置（さわる場所の判定用） */
+  T.screenOf = function (x, y, z) { cam.P(x, y, z, o); return { x: o.x, y: o.y, s: o.s }; };
+  T.basketScreen = function () { var b = T.basket(); return T.screenOf((b.x0 + b.x1) * 0.5, b.y + 0.7, ZL - 0.25); };
+  /* 車体の箱（世界）：洗車の当たり判定 */
+  T.box = function () { return { x0: X(LEN), x1: XF + 0.1, y1: 3.0 + T.lift(), z0: ZT - 0.15, z1: ZT + WID }; };
   T.LEN = LEN; T.LS = LS; T.NSEC = NSEC; T.EXT_MAX = EXT_MAX; T.REST = REST; T.WID = WID;
 })(window);
