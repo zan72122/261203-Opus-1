@@ -47,7 +47,7 @@
       var t = TB.list[i], h = TB.hubScreen(t, tmpH), rp = TB.R * cam.f / t.z;
       var dd = Math.hypot(h.x - x, h.y - y);
       var near = U.sat(1 - (dd - rp) / (rp * 1.2 + 140));
-      var amt = k * (2.0 + 9 * near);
+      var amt = k * (2.0 + 9 * near) * (W.gustK === undefined ? 1 : W.gustK);
       TB.addGust(t, Math.min(amt, W.gustMax), 0.05 + dd / 900);
     }
     /* 草の上を走る風の帯 */
