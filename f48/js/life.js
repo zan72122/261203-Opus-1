@@ -24,10 +24,16 @@
     if (LK.audio) LK.audio.gull((sx / cam.W) * 1.4 - 0.7);
   };
 
+  /* 浮き輪にかもめがおりてくる */
+  LF.landGull = function (ring) {
+    LF.gulls.push({ land: ring, ph: rnd() * 9, t: 0, sx: ring.x - 40, sy: ring.y + 30, sz: ring.z - 30 });
+  };
+
   LF.update = function (dt) {
     for (var i = LF.gulls.length - 1; i >= 0; i--) {
       var b = LF.gulls[i];
-      b.ph += dt * (b.fly ? 9 : 5.5);
+      b.ph += dt * (b.fly || b.land ? 9 : 5.5);
+      if (b.land) { b.t += dt; if (b.t > 2.2) LF.gulls.splice(i, 1); continue; }
       if (b.fly) {
         var f = b.fly; f.t += dt; f.x += f.vx * dt; f.z += f.vz * dt; f.y += Math.sin(f.t * 1.3) * 0.6 * dt;
         if (f.t > 9) LF.gulls.splice(i, 1);
@@ -40,7 +46,8 @@
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (var i = 0; i < LF.gulls.length; i++) {
       var b = LF.gulls[i], x, y, z;
-      if (b.fly) { x = b.fly.x; y = b.fly.y; z = b.fly.z; }
+      if (b.land) { var u = U.easeInOut(Math.min(1, b.t / 2.2)); x = U.lerp(b.sx, b.land.x, u); y = U.lerp(b.sy, b.land.y + 0.6, u); z = U.lerp(b.sz, b.land.z, u); }
+      else if (b.fly) { x = b.fly.x; y = b.fly.y; z = b.fly.z; }
       else { x = b.cx + Math.cos(b.a) * b.R; z = b.cz + Math.sin(b.a) * b.R; y = b.cy + Math.sin(b.a * 2) * 2; }
       cam.proj(x, y, z, tmp);
       if (tmp.z < 3) continue;
@@ -63,15 +70,24 @@
     ctx.strokeStyle = 'rgba(255,255,255,' + a.toFixed(3) + ')'; ctx.lineWidth = lw;
     ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.stroke();
   }
+  /* 次にさわるとよい場所に、やさしく広がる輪（さわってね）。しばらくさわらないと出る */
+  LF.hintK = 0;
   LF.drawUI = function (ctx, G, S) {
-    var i;
-    /* はじめ：船のまわりに、やさしく広がる輪（さわってね） */
-    if (G.phase === 'wait' && G.pt > 2.2 && G.t > 1.5) {
-      var b = S.screenBox(), cx = (b.x0 + b.x1) * 0.5, cy = b.y0 * 0.62 + b.y1 * 0.38, rr = Math.max(50, Math.min(220, (b.x1 - b.x0) * 0.32));
-      var k = U.sstep(2.2, 3.2, G.pt);
+    var i, want = G.hint && (G.touched ? G.idle > 3.5 : G.t > 2.2) && G.idle > 1.2;
+    var p = want ? LK.props.targetPos(G.hint) : null, sx = 0, sy = 0, rr = 0;
+    if (p) {
+      cam.proj(p[0], p[1], p[2], tmp);
+      if (tmp.z > 2 && tmp.sx > -20 && tmp.sx < cam.W + 20 && tmp.sy > -20 && tmp.sy < cam.H + 20) {
+        sx = tmp.sx; sy = tmp.sy;
+        rr = G.hint === 'ship' ? Math.max(50, Math.min(180, 16 * tmp.s)) : G.hint === 'sky' ? 70 : Math.max(36, Math.min(120, (G.hint.indexOf && G.hint.indexOf('gate') === 0 ? 9 : 4) * tmp.s));
+      } else p = null;
+    }
+    LF.hintK = U.approach(LF.hintK, p ? 1 : 0, 3, 1 / 60);
+    if (p) { LF.hx = sx; LF.hy = sy; LF.hr = rr; }
+    if (LF.hintK > 0.02 && LF.hr) {
       for (i = 0; i < 2; i++) {
         var u = ((G.t * 0.55 + i * 0.5) % 1);
-        ring(ctx, cx, cy, rr * (0.85 + u * 0.6), 0.45 * (1 - u) * k, 3.5);
+        ring(ctx, LF.hx, LF.hy, LF.hr * (0.85 + u * 0.6), 0.5 * (1 - u) * LF.hintK, 3.5);
       }
     }
     for (i = 0; i < LF.rings.length; i++) {
