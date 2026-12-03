@@ -16,8 +16,8 @@
     LY.S = S;
     var bx = 112 * S, by = H - 6 * S;
     LY.stand = { x: bx, y: by };
-    LY.pivot = { x: bx + 14 * S, y: by - 104 * S };
-    LY.bell = { x: bx - 58 * S, y: by - 150 * S };
+    LY.pivot = { x: bx + 36 * S, y: by - 104 * S };
+    LY.bell = { x: bx - 60 * S, y: by - 168 * S };
     LY.brake = { x: bx - 36 * S, y: by - 50 * S };
     LY.dir = { x: bx + 44 * S, y: by - 50 * S };
     LY.leverLen = 100 * S;
@@ -27,7 +27,7 @@
     LY.drum = { x: ox - 46 * S, y: oy - 48 * S };
     LY.medal = { x: 22 * S, y: 22 * S, r: 11 * S, dx: 27 * S, dy: 28 * S, per: 13 };
   };
-  LY.leverAng = function (n) { return -1.0 + n * 0.29; };
+  LY.leverAng = function (n) { return -0.45 + n * 0.25; };
   LY.knob = function (ang, o) {
     o = o || {};
     o.x = LY.pivot.x + Math.sin(ang) * LY.leverLen; o.y = LY.pivot.y - Math.cos(ang) * LY.leverLen;
@@ -60,10 +60,13 @@
     if (a < 0.01) return;
     var u = (t * 0.7) % 1;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(255,236,190,' + (0.45 * a * Math.sin(Math.PI * u)).toFixed(3) + ')';
-    ctx.lineWidth = 3 * LY.S;
-    ctx.beginPath(); ctx.arc(x, y, r * (0.75 + 0.5 * u), 0, TAU); ctx.stroke();
-    ctx.globalAlpha = 0.25 * a * (0.6 + 0.4 * Math.sin(t * 4));
+    ctx.strokeStyle = 'rgba(255,236,190,' + (0.75 * a * Math.sin(Math.PI * u)).toFixed(3) + ')';
+    ctx.lineWidth = 4.5 * LY.S;
+    ctx.beginPath(); ctx.arc(x, y, r * (0.7 + 0.55 * u), 0, TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,250,230,' + (0.5 * a * Math.sin(Math.PI * ((u + 0.5) % 1))).toFixed(3) + ')';
+    ctx.lineWidth = 2.5 * LY.S;
+    ctx.beginPath(); ctx.arc(x, y, r * (0.7 + 0.55 * ((u + 0.5) % 1)), 0, TAU); ctx.stroke();
+    ctx.globalAlpha = 0.35 * a * (0.6 + 0.4 * Math.sin(t * 4));
     ctx.drawImage(GL.warm, x - r, y - r, r * 2, r * 2);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   };

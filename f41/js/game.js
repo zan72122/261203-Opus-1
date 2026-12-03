@@ -291,7 +291,7 @@
     G.rot += w * dt;
 
     /* 熱：速すぎるとたまる（湯気の合図）、いっぱいになるとこわれる */
-    if (aw > G.W_HOT) G.heat += ((aw - G.W_HOT) * 0.28 + (G.notch >= 6 ? 0.03 : 0)) * dt;
+    if (aw > G.W_HOT) G.heat += ((aw - G.W_HOT) * 0.34 + (G.notch >= 6 ? 0.04 : 0)) * dt;
     else G.heat = Math.max(0, G.heat - 0.07 * dt);
     if (G.heat >= 1 && !G.broken) G.breakDown();
 

@@ -10,6 +10,7 @@
   var A = MG.audio, TAU = U.TAU;
   var PL = MG.play = {};
   var P = { x: 0, y: 0, d: 0, s: 0 }, Q = { x: 0, y: 0, d: 0, s: 0 };
+  var IS = 1.55;  /* 小物は少し大きめに描く（見つけやすく） */
   function sfx(n, a, b) { A.sfx(n, a, b); }
 
   /* ---------- 見つけたできごと（メダル）と保存 ---------- */
@@ -210,14 +211,15 @@
   C.onRider = function (ctx, h) {
     var it = h.rider;
     if (!it || it.st !== 'on') return;
-    var s = h.ss * h.s, aw = Math.abs(G.w), t = G.t;
+    var s = h.ss * h.s * IS, aw = Math.abs(G.w), t = G.t;
     var flut = U.sstep(it.grip * 0.74, it.grip, aw) + it.wob;
     var b = bright();
-    var x = h.sx, y = h.sy - 0.2 * s;
+    var x = h.sx, y = h.sy - 0.2 * s / IS;
     if (it.k === 'balloon') {
       var lag = -(Math.cos(h.wa) * (G.w >= 0 ? 1 : -1)) * Math.min(1, aw / 1.3) * 0.55;
-      PR.item(ctx, 'balloon', x, y, s, lag + 0.08 * Math.sin(t * 2 + it.ph) + flut * 0.15 * Math.sin(t * 13), b);
-      it.sx = x; it.sy = y - 0.75 * s; it.ss = s;
+      var bs = s / IS * 1.15;
+      PR.item(ctx, 'balloon', x, y, bs, lag + 0.08 * Math.sin(t * 2 + it.ph) + flut * 0.15 * Math.sin(t * 13), b);
+      it.sx = x; it.sy = y - 0.75 * bs; it.ss = bs;
       return;
     }
     var r = flut * 0.22 * Math.sin(t * 19 + it.ph), lift = flut * 0.03 * s * Math.abs(Math.sin(t * 23 + it.ph));
@@ -232,13 +234,13 @@
       if (it.st !== 'floor' && it.st !== 'fall') continue;
       C.tproj(it.x, it.y, it.z, P);
       if (it.st === 'floor' && it.z < -0.5) { it.sx = -999; continue; }
-      PR.item(ctx, it.k === 'balloon' ? 'bag' : it.k, P.x, P.y, P.s, it.rot, b * 0.95);
-      it.sx = P.x; it.sy = P.y - 0.12 * P.s; it.ss = P.s;
+      PR.item(ctx, it.k, P.x, P.y, P.s * IS, it.rot, b * 0.95);
+      it.sx = P.x; it.sy = P.y - 0.12 * P.s * IS; it.ss = P.s * IS;
     }
   };
   function drawLoose(ctx, it, b) {
     cam.proj(it.x, it.y, it.z, P);
-    var s = P.s, al = 1;
+    var s = P.s * IS, al = 1;
     /* 戻るときにうしろへまわったら、うすく消える */
     if (it.st === 'ret' && it.h && it.h.lz < -0.5) al = 1 - U.sstep(0.55, 0.9, it.u);
     if (it.st === 'ground' || it.st === 'lamp') {
@@ -422,7 +424,7 @@
     if (!G.broken) return;
     if (G.steam > 0 && C.topX !== undefined) spots.steam = { x: C.topX, y: C.topY + 0.3 * C.topS, r: 46 * LY.S };
     if (G.outFrac > 0) { C.pw(C.RB, 0, (C.RB0 + C.RB1) / 2, P); spots.bulbs = { x: P.x, y: P.y, r: 52 * LY.S }; }
-    if (G.lean !== 0) { var a = G.lean > 0 ? -0.95 : 0.95; C.pw(C.RP, a, C.PY + 0.3, P); spots.lean = { x: P.x, y: P.y, r: 50 * LY.S }; }
+    if (G.lean !== 0) { var a = G.lean > 0 ? -0.4 : 0.4; C.pw(C.RP, a, C.PY + 0.6, P); spots.lean = { x: P.x, y: P.y, r: 50 * LY.S }; }
     if (flagIt && flagIt.st === 'ground') spots.flag = { x: flagIt.sx, y: flagIt.sy, r: 40 * LY.S };
   }
   function nearestSpot(x, y) {
@@ -452,10 +454,15 @@
     var S = LY.S, i, best = null, bd = 1e9;
     var M = LY.medal;
     if (y < M.y + M.dy * 1.5 && x < M.x + M.dx * (M.per + 0.5)) return { type: 'medal' };
+    /* こわれているときは、直す場所の合図のまわりを先に */
+    if (G.broken) for (var sk in spots) { var sp = spots[sk]; if (sk !== 'flag' && Math.hypot(x - sp.x, y - sp.y) < sp.r * 1.3) return { type: 'repair', what: sk }; }
     function cand(type, cx, cy, r) { var d = Math.hypot(x - cx, y - cy) / r; if (d < 1 && d < bd) { bd = d; best = { type: type }; } }
     cand('bell', LY.bell.x, LY.bell.y - 12 * S, 44 * S);
     var kn = LY.knob(CT.leverA, KNB);
-    cand('lever', kn.x, kn.y, 56 * S); cand('lever', LY.pivot.x, LY.pivot.y - 30 * S, 40 * S);
+    cand('lever', kn.x, kn.y, 60 * S);
+    /* レバーの動く半円のどこでも */
+    var lx = x - LY.pivot.x, ly = y - LY.pivot.y;
+    if (ly < 12 * S && lx > -70 * S && Math.hypot(lx, ly) < 125 * S && !best) { best = { type: 'lever' }; bd = 0.99; }
     cand('brake', LY.brake.x, LY.brake.y, 38 * S);
     cand('dir', LY.dir.x, LY.dir.y, 34 * S);
     if (best) return best;
@@ -591,7 +598,7 @@
   }
 
   /* ---------- 毎フレーム ---------- */
-  var lastBob = 0, bobRate = 0, watch = { rev: 0, tf: 0, ts: 0, tp: 0, dn: 0 }, lastBeat = -1;
+  var lastBob = 0, bobRate = 0, watch = { rev: 0, tf: 0, ts: 0, tp: 0, dn: 0 }, lastBeat = -1, visBeat = 0;
   PL.update = function (dt) {
     if (dt <= 0) return;
     bobRate = (G.bobPh - lastBob) / dt; lastBob = G.bobPh;
@@ -606,9 +613,14 @@
     CT.needleV += ((PR.needleFor(G.tempoMode) - CT.needle) * 80 - CT.needleV * 8) * dt; CT.needle += CT.needleV * dt;
     for (var i = 0; i < 7; i++) CT.pipe[i] = Math.max(0, CT.pipe[i] - dt * 4);
     CT.drum = Math.max(0, CT.drum - dt * 5);
-    /* 音楽の拍：パイプがふくらみ、音符が出る */
-    if (A.playing) {
-      var bb = Math.floor(A.beat);
+    /* 音楽の拍：パイプがふくらみ、音符が出る（音が出せないときも、見た目は同じ速さで） */
+    var aw0 = Math.abs(G.w), md = G.tempoMode;
+    var vis = md === 4 ? false : md === 0 ? (G.everStarted && aw0 > 0.05 && !G.broken) : true;
+    var vbpm = md === 0 ? U.clamp(108 * Math.pow(Math.max(0.05, aw0) / G.W_SLOW, 0.35), 62, 205) : 108 * G.TEMPO[md];
+    if (vis) visBeat += dt * vbpm / 60;
+    PL.musicVis = A.playing || vis;
+    if (A.playing || vis) {
+      var bb = Math.floor(A.playing ? A.beat : visBeat);
       if (bb !== lastBeat && bb >= 0) {
         lastBeat = bb;
         var pi = (bb * 3 + (bb >> 1)) % 7; CT.pipe[pi] = 1;
@@ -629,13 +641,13 @@
     var aw = Math.abs(G.w), m = G.tempoMode;
     watch.rev = G.w < -0.25 ? watch.rev + dt : 0;
     if (watch.rev > 1.5) PL.find('reverse', V.W / 2, V.H * 0.6);
-    watch.tf = (m === 1 || m === 2) && A.playing && aw > 0.1 ? watch.tf + dt : 0;
+    watch.tf = (m === 1 || m === 2) && aw > 0.1 ? watch.tf + dt : 0;
     if (watch.tf > 2) PL.find('tfast', LY.organ.x, LY.organ.y - 120 * LY.S);
-    watch.ts = m === 3 && A.playing && aw > 0.1 ? watch.ts + dt : 0;
+    watch.ts = m === 3 && aw > 0.1 ? watch.ts + dt : 0;
     if (watch.ts > 2) PL.find('tslow', LY.organ.x, LY.organ.y - 120 * LY.S);
     watch.tp = m === 4 && aw > 0.2 ? watch.tp + dt : 0;
     if (watch.tp > 1.5) PL.find('tstop', LY.organ.x, LY.organ.y - 120 * LY.S);
-    watch.dn = m !== 0 && m !== 4 && A.playing && aw < 0.03 ? watch.dn + dt : 0;
+    watch.dn = m !== 0 && m !== 4 && aw < 0.03 ? watch.dn + dt : 0;
     if (watch.dn > 2) PL.find('dance', V.W / 2, V.H * 0.6);
     /* 空 */
     for (i = shoot.length - 1; i >= 0; i--) { var s = shoot[i]; s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.t > s.life) shoot.splice(i, 1); }
@@ -823,6 +835,8 @@
     initItems();
     hookEvents();
   };
+  PL.spotsGet = function () { return spots; };
+  PL.flagGet = function () { return flagIt; };
   PL.debug = function () {
     return { items: items.map(function (i) { return i.k + ':' + i.st; }), found: Object.keys(found), broken: G.broken, notch: G.notch, w: G.w, phase: G.phase, ending: G.ending, tempo: G.tempoMode, heat: G.heat };
   };
