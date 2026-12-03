@@ -128,7 +128,7 @@
   /* 警笛「ファーン」 */
   var hornT = 0;
   A.horn = function () {
-    A.unlock(); if (!ok()) return;
+    if (!ok()) return;
     var c = A.ctx, t = c.currentTime + 0.02;
     if (t - hornT < 0.5) return;
     hornT = t;

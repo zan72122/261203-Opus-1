@@ -820,8 +820,9 @@
     /* 駅の手前で止まりすぎたとき：1回押すと、止まる位置までゆっくり「よせて」ぴたっと止まる。
        よせている途中にさらに何回も押すと、ふつうに走り出す（行きすぎたらバックで直す） */
     if (G.creep) {
+      if (repeat) return;                 /* 押しっぱなしは「よせる」のまま */
       G.creepTaps++;
-      if (G.creepTaps < 2 && !repeat) { AU().notch(1); return; }
+      if (G.creepTaps < 2) { AU().notch(1); return; }
       G.creep = false;
     } else if (Math.abs(tr.v) < 0.3 && G.phase === 'play' && G.pow === 0 && G.e < -6 && G.e > -75 &&
                !G.trip.opened[G.stK] && !(G.stK === G.k0 && G.D < R.LS * 0.5)) {
