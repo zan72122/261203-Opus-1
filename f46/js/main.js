@@ -11,7 +11,7 @@
   FE.params = { num: num };
 
   FE.spr.init(); FE.sky.init(); FE.land.init(); FE.water.init(); FE.ship.init();
-  FE.ropes.init(); FE.wake.init(); FE.fx.init(); FE.gulls.init();
+  FE.ropes.init(); FE.cars.init(); FE.wake.init(); FE.fx.init(); FE.gulls.init();
   var G = FE.game;
   G.init();
   FE.water.update(0); FE.water.forceTint();
@@ -68,6 +68,7 @@
     HB.drawFar(ctx);
     HB.drawQuay(ctx);
     HB.drawGangway(ctx);
+    FE.cars.drawQuay(ctx);
     FE.wake.draw(ctx);
     FE.ropes.draw(ctx);
     SH.draw(ctx);

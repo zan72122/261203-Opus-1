@@ -3,7 +3,10 @@
 (function (g) {
   'use strict';
   var FE = g.FE, U = FE.U, V = FE.view, cam = FE.cam, DEG = U.DEG;
-  var SH = FE.ship = { x: 0, z: 0, psi: 0, roll: 0, heave: 0, v: 0, radar: 0, lightsOn: 0, stripe: 0 };
+  var SH = FE.ship = { x: 0, z: 0, psi: 0, roll: 0, heave: 0, v: 0, radar: 0, lightsOn: 0, stripe: 0, pitch: 0, rise: 0, prop: 0 };
+  /* 前後のかたむき（pitch：船首が上で＋）の中心 */
+  var PIV = -20;
+  SH.PIV = PIV;
 
   var WHITE = [246, 247, 249];
   var STRIPES = [
@@ -75,6 +78,12 @@
       name: 'hull', bot: mirrorHalf(wl, 88.6), top: mirrorHalf(dk, 96.6), y0: 0, y1: mirrorVals(dh, 16.1),
       bands: [[0, 0.95, 'boot'], [5.7, 7.75, 'main'], [8.35, 8.95, 'thin']]
     });
+    /* 水の中の船底（赤い塗料）。ふだんは水に隠れ、軽いときやかたむいたときに見える */
+    var wlK = [];
+    for (var q = 0; q < wl.length; q++) wlK.push([wl[q][0] * (wl[q][0] < 0 ? 0.985 : 0.955), wl[q][1] * 0.8]);
+    loft({ name: 'keel', bot: mirrorHalf(wlK, 84.5), top: mirrorHalf(wl, 88.6), y0: -4.8, y1: 0, paint: [184, 62, 52] });
+    /* かじ */
+    loft({ name: 'rudder', bot: [[-97.5, -0.45], [-92, -0.45], [-92, 0.45], [-97.5, 0.45]], y0: -4.4, y1: -0.9, paint: [184, 62, 52] });
     /* 上の段（客室）：前は丸い */
     function tier(name, a0, a1, hw, y0, y1, win, round) {
       var r = round || 11, half = [[a0, hw], [a1 - r, hw]];
@@ -117,10 +126,22 @@
   }
 
   /* ---------- 毎フレーム ---------- */
-  var FX = 0, FZ = 1, SX = 1, SZ = 0, CR = 1, SR = 0;
+  var FX = 0, FZ = 1, SX = 1, SZ = 0, CR = 1, SR = 0, CP = 1, SP = 0;
+  /* 船の中の点 (a, b, y) → 世界。前後のかたむき → 横のかたむき → 上下 の順 */
+  function xfv(a, b, y, o) {
+    var da = a - PIV, a2 = PIV + da * CP - y * SP, y2 = y * CP + da * SP;
+    var bb = b * CR - y2 * SR;
+    o.x = SH.x + a2 * FX + bb * SX; o.y = y2 * CR + b * SR + SH.heave + SH.rise; o.z = SH.z + a2 * FZ + bb * SZ;
+    return o;
+  }
+  SH.prep = function () {
+    FX = Math.sin(SH.psi); FZ = Math.cos(SH.psi); SX = FZ; SZ = -FX;
+    CR = Math.cos(SH.roll); SR = Math.sin(SH.roll); CP = Math.cos(SH.pitch); SP = Math.sin(SH.pitch);
+  };
+  var TW = {};
   function toWorld(a, b, y, p, k) {
-    var bb = b * CR - y * SR, yy = y * CR + b * SR + SH.heave;
-    p.wx[k] = SH.x + a * FX + bb * SX; p.wy[k] = yy; p.wz[k] = SH.z + a * FZ + bb * SZ;
+    xfv(a, b, y, TW);
+    p.wx[k] = TW.x; p.wy[k] = TW.y; p.wz[k] = TW.z;
   }
   var PP = {};
   function projectPart(p) {
@@ -143,8 +164,8 @@
     var y0 = U.lerp(p.y0[i], p.y0[j], u), y1 = U.lerp(p.y1[i], p.y1[j], u);
     var f = (y - y0) / (y1 - y0);
     var aa = U.lerp(a, at, f), bb = U.lerp(b, bt, f);
-    var by = bb * CR - y * SR, yy = y * CR + bb * SR + SH.heave;
-    return cam.proj(SH.x + aa * FX + by * SX, yy, SH.z + aa * FZ + by * SZ, o);
+    xfv(aa, bb, y, TW);
+    return cam.proj(TW.x, TW.y, TW.z, o);
   }
 
   var C = [0, 0, 0], C2 = [0, 0, 0], HZ = [0, 0, 0], GL = [0, 0, 0];
@@ -256,16 +277,12 @@
   /* 船の上の細いもの（マスト・レーダー・手すり） */
   var M0 = {}, M1 = {};
   function line3(ctx, a0, b0, y0, a1, b1, y1) {
-    var by0 = b0 * CR - y0 * SR, yy0 = y0 * CR + b0 * SR + SH.heave, by1 = b1 * CR - y1 * SR, yy1 = y1 * CR + b1 * SR + SH.heave;
-    cam.proj(SH.x + a0 * FX + by0 * SX, yy0, SH.z + a0 * FZ + by0 * SZ, M0);
-    cam.proj(SH.x + a1 * FX + by1 * SX, yy1, SH.z + a1 * FZ + by1 * SZ, M1);
+    xfv(a0, b0, y0, TW); cam.proj(TW.x, TW.y, TW.z, M0);
+    xfv(a1, b1, y1, TW); cam.proj(TW.x, TW.y, TW.z, M1);
     ctx.moveTo(M0.x, M0.y); ctx.lineTo(M1.x, M1.y);
   }
-  SH.local = function (a, b, y, o) {
-    var by = b * CR - y * SR, yy = y * CR + b * SR + SH.heave;
-    o.x = SH.x + a * FX + by * SX; o.y = yy; o.z = SH.z + a * FZ + by * SZ;
-    return o;
-  };
+  SH.local = xfv;
+  SH.line3 = line3;
   function mast(ctx) {
     FE.shade([60, 64, 72], -0.6, 0.3, -0.6, C); U.mix(C, HZ, hz, C);
     ctx.strokeStyle = U.rgb(C);
@@ -321,11 +338,95 @@
     });
   }
 
+  /* ---------- 水面で切る（水の中の船底は見えない） ---------- */
+  var WLX = [], WLY = [], PW = {};
+  function waterClip(ctx) {
+    var wl = HULL.bot, n = wl.length, i, iL = 0, iR = 0;
+    for (i = 0; i < n; i++) {
+      xfv(wl[i][0], wl[i][1], 0, TW); cam.proj(TW.x, 0, TW.z, PW);
+      if (PW.z < 3) return false;
+      WLX[i] = PW.x; WLY[i] = PW.y;
+      if (PW.x < WLX[iL]) iL = i; if (PW.x > WLX[iR]) iR = i;
+    }
+    /* L→R の2本の道のうち、手前（画面の下）側を使う。映り込みは上側 */
+    var sa = 0, na = 0, sb = 0, nb = 0;
+    for (i = iL; i !== iR; i = (i + 1) % n) { sa += WLY[i]; na++; }
+    for (i = iL; i !== iR; i = (i - 1 + n) % n) { sb += WLY[i]; nb++; }
+    var fwd = (sa / Math.max(1, na) > sb / Math.max(1, nb)) !== cam.mirror;
+    var BIG = 1e5, yb = cam.mirror ? -BIG : BIG;
+    ctx.beginPath();
+    ctx.moveTo(WLX[iL], WLY[iL]); ctx.lineTo(WLX[iL], yb); ctx.lineTo(-BIG, yb); ctx.lineTo(-BIG, -yb);
+    ctx.lineTo(BIG, -yb); ctx.lineTo(BIG, yb); ctx.lineTo(WLX[iR], yb); ctx.lineTo(WLX[iR], WLY[iR]);
+    /* R から L へ、選んだ道を逆にたどる */
+    if (fwd) { for (i = iR; i !== iL; i = (i - 1 + n) % n) ctx.lineTo(WLX[i], WLY[i]); }
+    else { for (i = iR; i !== iL; i = (i + 1) % n) ctx.lineTo(WLX[i], WLY[i]); }
+    ctx.closePath();
+    ctx.clip();
+    return true;
+  }
+
+  /* ---------- 車の甲板（船体の横の大きな窓。中に車が見える） ---------- */
+  var DECK = { a0: -84, a1: 44, y0: 9.2, y1: 12.7 };
+  SH.DECK = DECK;
+  var visSide = -1;
+  function deckFaceVisible(side) {
+    xfv(-20, side * 13.5, 10, TW);
+    var nx = SX * side, nz = SZ * side, ey = cam.mirror ? -cam.ey : cam.ey;
+    return (cam.ex - TW.x) * nx + (cam.ez - TW.z) * nz > 0 && ey === ey;
+  }
+  function deckQuad(ctx, a0, a1, y0, y1, b) {
+    facePtL(a0, b, y0, A0); facePtL(a1, b, y0, A1); facePtL(a1, b, y1, B1); facePtL(a0, b, y1, B0);
+    ctx.beginPath(); ctx.moveTo(A0.x, A0.y); ctx.lineTo(A1.x, A1.y); ctx.lineTo(B1.x, B1.y); ctx.lineTo(B0.x, B0.y); ctx.closePath();
+  }
+  function facePtL(a, b, y, o) { xfv(a, b, y, TW); return cam.proj(TW.x, TW.y, TW.z, o); }
+  SH.proj = facePtL;
+  var DC = [0, 0, 0];
+  function carDeck(ctx, side) {
+    if (!deckFaceVisible(side)) return;
+    var b = side * 13.56, e = FE.sky.env;
+    /* 中の暗がり（夜は明かり） */
+    FE.shade([86, 94, 108], 0, 0.2, 0, DC); U.mix(DC, HZ, hz, DC);
+    if (night > 0.02) U.mix(DC, [250, 214, 150], night * 0.55, DC);
+    ctx.fillStyle = U.rgb(DC);
+    deckQuad(ctx, DECK.a0, DECK.a1, DECK.y0, DECK.y1, b); ctx.fill();
+    if (cam.mirror) return;
+    ctx.save();
+    ctx.clip();
+    /* 天井の影 */
+    ctx.fillStyle = 'rgba(20,24,34,0.35)';
+    deckQuad(ctx, DECK.a0, DECK.a1, DECK.y1 - 0.7, DECK.y1, b); ctx.fill();
+    if (FE.cars) FE.cars.drawInShip(ctx, side);
+    ctx.restore();
+    /* 柱（車をとめる場所の区切り） */
+    FE.shade(WHITE, SX * side, 0, SZ * side, C); U.mix(C, HZ, hz, C);
+    ctx.fillStyle = U.rgb(C);
+    for (var a = DECK.a0; a <= DECK.a1 + 0.1; a += 16) {
+      deckQuad(ctx, a - (a === DECK.a0 ? 0 : 0.7), a + (a >= DECK.a1 - 0.1 ? 0 : 0.7), DECK.y0, DECK.y1, b); ctx.fill();
+    }
+    /* ふち */
+    ctx.strokeStyle = 'rgba(40,50,70,0.35)'; ctx.lineWidth = 0.8;
+    deckQuad(ctx, DECK.a0, DECK.a1, DECK.y0, DECK.y1, b); ctx.stroke();
+  }
+
+  /* スクリュー（船尾が持ち上がったときだけ見える。回る） */
+  function propeller(ctx, side) {
+    xfv(-90, 0, -2.6, TW);
+    if (TW.y < -3.4) return;
+    var P = {}; cam.proj(TW.x, TW.y, TW.z, P); if (P.z < 3) return;
+    var r = 2.0 * P.s, ang = SH.prop;
+    ctx.fillStyle = 'rgb(200,160,70)';
+    for (var k = 0; k < 4; k++) {
+      var t = ang + k * Math.PI / 2, cx = P.x + Math.cos(t) * r * 0.5, cy = P.y + Math.sin(t) * r * 0.5 * 0.9;
+      ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.5, r * 0.2, t, 0, U.TAU); ctx.fill();
+    }
+    ctx.fillStyle = 'rgb(150,120,60)';
+    ctx.beginPath(); ctx.arc(P.x, P.y, r * 0.18, 0, U.TAU); ctx.fill();
+  }
+
   /* 描く順番：目より上の段は上から、目より下は下から、またぐものは最後 */
   var order = [];
   SH.draw = function (ctx) {
-    FX = Math.sin(SH.psi); FZ = Math.cos(SH.psi); SX = FZ; SZ = -FX;
-    CR = Math.cos(SH.roll); SR = Math.sin(SH.roll);
+    SH.prep();
     var dist = Math.hypot(SH.x - cam.ex, SH.z - cam.ez);
     hz = FE.harbor.hazeAmt(dist) * (cam.mirror ? 0.6 : 1) * (1 - 0.65 * U.smooth(0.7, 1.0, FE.sky.env.S));
     FE.land.hazeCol(HZ);
@@ -334,9 +435,12 @@
     var ey = cam.mirror ? -cam.ey : cam.ey;
     /* どちらの舷が見えているか */
     var side = ((cam.ex - SH.x) * SX + (cam.ez - SH.z) * SZ) > 0 ? 1 : -1;
+    if (!cam.mirror) visSide = side;
     order.length = 0;
     var i, p;
     for (i = 0; i < parts.length; i++) { p = parts[i]; projectPart(p); }
+    ctx.save();
+    waterClip(ctx);
     var above = [], below = [], mid = [], far = [], near = [];
     for (i = 0; i < parts.length; i++) {
       p = parts[i];
@@ -347,14 +451,14 @@
     below.sort(function (a, b) { return a.ymin - b.ymin; });
     for (i = 0; i < far.length; i++) drawPart(ctx, far[i]);
     for (i = 0; i < above.length; i++) {
-      if (above[i].name === 'bridge' || above[i].name === 'casing') { /* マストは橋の前に */ }
       if (above[i].name === 'funnel') { ctx.beginPath(); mastBefore(ctx); }
       drawPart(ctx, above[i]);
     }
     for (i = 0; i < below.length; i++) drawPart(ctx, below[i]);
     for (i = 0; i < mid.length; i++) drawPart(ctx, mid[i]);
     for (i = 0; i < near.length; i++) drawPart(ctx, near[i]);
-    if (!cam.mirror) decals(ctx);
+    carDeck(ctx, side);
+    if (!cam.mirror) { decals(ctx); propeller(ctx, side); }
     /* 窓の明かり */
     if (litPath.length) {
       ctx.fillStyle = U.rgb([255, 222, 160], Math.min(1, night * 1.2));
@@ -365,7 +469,40 @@
       }
       ctx.fill();
     }
+    if (!cam.mirror && FE.fx && FE.fx.drawStreamers) FE.fx.drawStreamers(ctx);
+    ctx.restore();
   };
+
+  /* ---------- さわった場所：船体（a の位置）／上の部屋・煙突／なし ---------- */
+  var HW = {}, HD = {}, HT = {}, HIT = { zone: null, a: 0 };
+  SH.hit = function (x, y) {
+    SH.prep();
+    HIT.zone = null;
+    var side = visSide, b = side * 13.4, prevX = null, prevA = 0;
+    var pw = {}, pd = {}, pt = {}, qw = {}, qd = {}, qt = {};
+    for (var a = -96; a <= 96.01; a += 6) {
+      facePtL(a, b, 0, qw); facePtL(a, b, 13.4, qd); facePtL(a, 0, 39, qt);
+      if (qw.z < 3) { prevX = null; continue; }
+      if (prevX !== null) {
+        var x0 = Math.min(prevX, qw.x), x1 = Math.max(prevX, qw.x);
+        if (x >= x0 - 1 && x <= x1 + 1 && x1 - x0 > 0.5) {
+          var t = (x - pw.x) / (qw.x - pw.x);
+          t = U.clamp(t, 0, 1);
+          var aa = U.lerp(prevA, a, t), wy = U.lerp(pw.y, qw.y, t), dy = U.lerp(pd.y, qd.y, t), ty = U.lerp(pt.y, qt.y, t);
+          var hh = wy - dy;
+          if (y <= wy + Math.max(14, hh * 0.25) && y >= dy - Math.max(6, hh * 0.08)) { HIT.zone = 'hull'; HIT.a = aa; return HIT; }
+          if (y < dy && y >= ty - Math.max(16, hh * 0.3) && aa > -90 && aa < 72) { HIT.zone = 'upper'; HIT.a = aa; return HIT; }
+          if (y < dy && y >= dy - hh * 1.2) { HIT.zone = 'upper'; HIT.a = aa; return HIT; }
+          return HIT;
+        }
+      }
+      prevX = qw.x; prevA = a;
+      pw.x = qw.x; pw.y = qw.y; pd.x = qd.x; pd.y = qd.y; pt.x = qt.x; pt.y = qt.y;
+    }
+    return HIT;
+  };
+  SH.visSide = function () { return visSide; };
+
   function mastBefore(ctx) { mast(ctx); }
 
   /* 画面の上での船のかたまり（タップの判定・カメラ用） */
@@ -389,6 +526,7 @@
   var L0 = {};
   SH.drawLights = function (ctx) {
     var on = SH.lightsOn; if (on < 0.02) return;
+    SH.prep();
     var gl = FE.spr.glows, s = cam.F / Math.max(30, Math.hypot(SH.x - cam.ex, SH.z - cam.ez));
     var side = ((cam.ex - SH.x) * SX + (cam.ez - SH.z) * SZ) > 0 ? 1 : -1;
     var astern = ((cam.ex - SH.x) * FX + (cam.ez - SH.z) * FZ) < -40;
