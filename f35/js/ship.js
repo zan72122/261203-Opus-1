@@ -16,7 +16,7 @@
 
   const ship = GC.ship = {
     XB, XS, Z1, Z2, ZC, DECK, HATCH, TIER, BAYS, NR, rowZ, CL, CW, CCOL,
-    ox: 0, oz: 0, sink: 0, bob: 0, bobT: 9, y: 0,
+    ox: 0, oz: 0, sink: 0, bob: 0, bobT: 9, bobA: 0.13, y: 0, T: 0,
     bays: [], loaded: 0, lights: 0, smoke: 0, horn: 0, PER: 0.12
   };
 
@@ -38,7 +38,7 @@
   ship.init = function (seed) {
     const r = U.rng(seed || 1);
     ship.bays = [];
-    ship.sink = 0; ship.bob = 0; ship.bobT = 9; ship.ox = 0; ship.oz = 0; ship.loaded = 0; ship.smoke = 0;
+    ship.sink = 0; ship.bob = 0; ship.bobT = 9; ship.bobA = 0.13; ship.ox = 0; ship.oz = 0; ship.loaded = 0; ship.smoke = 0;
     for (let b = 0; b < BAYS.length; b++) {
       const x = BAYS[b], hb = Math.min(halfB(x - 6), halfB(x + 6));
       const rows = [];
@@ -51,7 +51,8 @@
         if (x < -110 && ok) h = Math.min(h, 4);
         const cols = [];
         for (let t = 0; t < 8; t++) cols.push(r.int(0, CCOL.length - 1));
-        rows.push({ h, cols, ok });
+        /* meta[段]：自分で積んだコンテナ（空・傾き・扉のひらき）。wob/wb/sw：ふらつき（大きさ・どの段から・いまのずれ） */
+        rows.push({ h, cols, ok, meta: [], wob: 0, wb: 0, sw: 0 });
       }
       ship.bays.push({ x, rows });
     }
@@ -84,12 +85,51 @@
     ship.bobT = 0;
   };
 
+  /* ---------- 主役のベイ（いちばん船尾がわ）に、自分でコンテナを置く・取る ---------- */
+  ship.rowTop = function (r) { return ship.y + HATCH + TIER * ship.bays[0].rows[r].h; };
+  ship.topBox = function (r) { const row = ship.bays[0].rows[r]; return row.h > 0 ? row.meta[row.h - 1] || null : null; };
+  ship.putBox = function (r, box) {
+    const row = ship.bays[0].rows[r], t = row.h;
+    row.cols[t] = box.col; row.meta[t] = box; row.h = t + 1;
+    /* 空のコンテナは軽いので、船はあまり沈まない */
+    box.w = box.empty ? 0.35 : 1;
+    ship.loaded++; ship.sink += ship.PER * box.w;
+    return t;
+  };
+  ship.takeBox = function (r) {
+    const row = ship.bays[0].rows[r];
+    if (row.h <= 0) return null;
+    const t = row.h - 1, box = row.meta[t];
+    if (!box) return null;
+    row.meta[t] = null; row.h = t;
+    ship.loaded--; ship.sink -= ship.PER * (box.w || 1);
+    return box;
+  };
+  /* 船をゆらす（a：ゆれの大きさ m） */
+  ship.kick = function (a) { ship.bobT = 0; ship.bobA = a; };
+
   ship.update = function (dt) {
+    ship.T += dt;
     ship.bobT += dt;
     const t = ship.bobT;
-    ship.bob = t < 6 ? -0.13 * Math.exp(-t / 0.9) * Math.cos(t * 3.6) : 0;
+    ship.bob = t < 7 ? -ship.bobA * Math.exp(-t / 0.9) * Math.cos(t * 3.6) : 0;
     ship.y = -ship.sink + ship.bob;
     ship.horn = Math.max(0, ship.horn - dt);
+    /* ふらつく列はゆらゆら、傾くコンテナはゆっくり傾く */
+    if (ship.bays.length) {
+      const rows = ship.bays[0].rows;
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        row.sw = row.wob > 0 ? Math.sin(ship.T * 2.3 + r * 1.7) * row.wob * (0.8 + 0.2 * Math.sin(ship.T * 0.7 + r)) : 0;
+        for (let k = 0; k < row.h; k++) {
+          const m = row.meta[k];
+          if (!m) continue;
+          if (m.tilt) m.ta = Math.min(1, (m.ta || 0) + dt * 2.2);
+          const want = (m.empty || m.open) ? 1 : 0;
+          m.door = U.approach(m.door === undefined ? want : m.door, want, 7, dt);
+        }
+      }
+    }
   };
 
   /* ---------- 描く ---------- */
@@ -204,6 +244,14 @@
         ctx.fillStyle = U.css(U.mul(CTMP, 0.92)); ctx.fill();
       }
     }
+    /* 上の面（上から見えるとき） */
+    if (faces & 8) {
+      ctx.beginPath();
+      if (polyQ(ctx, x - hx, y + h, z - hz, x + hx, y + h, z - hz, x + hx, y + h, z + hz, x - hx, y + h, z + hz)) {
+        L.col(col, 0, 1, 0, dist, CTMP);
+        ctx.fillStyle = U.css(CTMP); ctx.fill();
+      }
+    }
     /* 下の面（下から見上げたとき） */
     if (faces & 4) {
       ctx.beginPath();
@@ -240,6 +288,37 @@
   }
   ship.contDetail = contDetail;
 
+  /* 扉（+x の面）がひらいたコンテナ：中の暗いところと、外にひらいた2枚の扉。open 0..1 */
+  const DOOR = [0, 0, 0];
+  function contDoors(ctx, x, y, z, ci, open, dist) {
+    if (open < 0.02 || cam.x < x + CL * 0.5) return;
+    const hx = CL * 0.5, hz = CW * 0.5, h = TIER - 0.03, xf = x + hx + 0.02;
+    ctx.beginPath();
+    if (polyQ(ctx, xf, y + 0.12, z - hz + 0.12, xf, y + 0.12, z + hz - 0.12, xf, y + h - 0.1, z + hz - 0.12, xf, y + h - 0.1, z - hz + 0.12)) {
+      ctx.fillStyle = 'rgba(26,22,30,' + (0.92 * U.sat(open * 1.6)).toFixed(3) + ')'; ctx.fill();
+    }
+    const th = open * 1.85, sn = Math.sin(th), cs = Math.cos(th), w = hz - 0.02;
+    L.col(CCOL[ci], 0.6, 0, -0.8, dist, DOOR);
+    ctx.fillStyle = U.css(U.mul(DOOR, 0.85));
+    for (const sg of [-1, 1]) {
+      const zh = z + sg * hz, tx = xf + sn * w, tz = zh - sg * cs * w;
+      ctx.beginPath();
+      if (polyQ(ctx, xf, y + 0.05, zh, tx, y + 0.05, tz, tx, y + h - 0.05, tz, xf, y + h - 0.05, zh)) ctx.fill();
+    }
+  }
+  ship.contDoors = contDoors;
+  /* 傾いたコンテナ（tilt：ラジアン、+ で海がわへ傾く。ta：傾きのとちゅう 0..1） */
+  function contTilted(ctx, x, y, z, m, dist) {
+    const sg = m.tilt > 0 ? 1 : -1, a = -m.tilt * (m.ta === undefined ? 1 : m.ta);
+    const pz = z + (m.dz || 0) * (m.ta === undefined ? 1 : m.ta) + sg * CW * 0.5;
+    const vz = -sg * CW * 0.5, vy = TIER * 0.5, ca = Math.cos(a), sa = Math.sin(a);
+    const cz = pz + vz * ca - vy * sa, cy = y + vz * sa + vy * ca;
+    GC.beam(ctx, x - CL * 0.5, cy, cz, x + CL * 0.5, cy, cz, CW, TIER - 0.03, CCOL[m.col], { side: [0, sa, ca] });
+    if (m.door > 0.02 && Math.abs(a) < 0.4) contDoors(ctx, x, cy - vy, cz, m.col, m.door, dist);
+    void dist;
+  }
+  ship.contTilted = contTilted;
+
   /* 1つのベイ（ハッチカバー・ラッシングブリッジ・コンテナ）。insert: このベイの中に入る吊り荷 */
   function drawBay(ctx, bi, inserts) {
     const bay = ship.bays[bi];
@@ -264,12 +343,17 @@
       const nh2 = nearX && r > 0 && nxt.rows[r - 1] ? nxt.rows[r - 1].h : 0;
       for (let t = 0; t < row.h; t++) {
         let faces = 0;
-        if (t >= lowerLand || r === 0) faces |= 1;
-        if (t >= Math.min(nh, nh2 + 1) || !nearX || r <= 1) faces |= 2;
-        if (!faces) continue;
         const y = oy + HATCH + TIER * t;
-        cont(ctx, x, y, z, row.cols[t], faces, dist);
-        if (bi === 0) contDetail(ctx, x, y, z, faces, dist);
+        const m = row.meta[t];
+        if (t >= lowerLand || r === 0 || m || row.wob > 0) faces |= 1;
+        if (t >= Math.min(nh, nh2 + 1) || !nearX || r <= 1) faces |= 2;
+        if (t === row.h - 1 && cam.y > y + TIER) faces |= 8;
+        if (!faces) continue;
+        const zz = (row.wob > 0 && t >= row.wb) ? z + row.sw * (t - row.wb + 1) : z;
+        if (m && m.tilt) { contTilted(ctx, x, y, zz, m, dist); continue; }
+        cont(ctx, x, y, zz, row.cols[t], faces, dist);
+        if (bi === 0) contDetail(ctx, x, y, zz, faces, dist);
+        if (m && m.door > 0.02) contDoors(ctx, x, y, zz, m.col, m.door, dist);
       }
     }
     while (inserts && ins < inserts.length) { inserts[ins].draw(ctx); ins++; }
@@ -377,12 +461,14 @@
     const dd = cam.dist(50 + ox, 10, ZC + oz);
     ctx.beginPath();
     let first = true;
-    for (let x = 40; x <= XS; x += 4) {
+    /* （作業中の寄りの画角は少し高いので、甲板を船首から船尾まで描く） */
+    const dx0 = cam.y > DECK + oy + 1 ? XB : 40;
+    for (let x = dx0; x <= XS; x += 4) {
       const b = halfB(x);
       if (!cam.p(x + ox, oy + DECK, ZC - b + oz)) continue;
       if (first) { ctx.moveTo(cam.sx, cam.sy); first = false; } else ctx.lineTo(cam.sx, cam.sy);
     }
-    for (let x = XS; x >= 40; x -= 4) {
+    for (let x = XS; x >= dx0; x -= 4) {
       const b = halfB(x);
       if (cam.p(x + ox, oy + DECK, ZC + b + oz)) ctx.lineTo(cam.sx, cam.sy);
     }
