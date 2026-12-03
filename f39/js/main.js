@@ -254,6 +254,11 @@
         samples: T.stat.samples, rs: T.rs, dpr: V.dpr, frames: frames, boot: Math.round(bootMs), worldDone: W.done()
       };
     },
-    render: render
+    render: render,
+    /* 確かめ用：時間を進める（1/30秒きざみ） */
+    step: function (sec) {
+      var n = Math.round(sec * 30);
+      for (var i = 0; i < n; i++) { G.update(1 / 30); if (HU) HU.update(1 / 30); G.events.length = 0; }
+    }
   };
 })(window);

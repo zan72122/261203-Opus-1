@@ -84,7 +84,8 @@
     var fast = G.fast && (G.phase === 'up' || G.phase === 'down' || G.phase === 'dusk' || G.phase === 'back');
     /* 荷物の重さ（のぼるときだけ効く） */
     var mul = G.trip > 0 && G.dir > 0 ? P.speedMul() : 1;
-    if (G.phase === 'back' && G.trip > 0) mul = 0.85;
+    if (G.trip > 0 && G.dir > 0 && P.over()) mul = Math.max(mul, 0.7);
+    if (G.phase === 'back' && G.trip > 0) mul = 1.0;
     var vmax = VMAX * mul * (fast ? 1.6 : 1);
     var vt = targetV(along, L, vmax, fast);
     /* くだりの鉄塔は反対側 */
@@ -92,10 +93,10 @@
       var dT = Math.abs(G.sA - TOWER_S), vtw = VTOWER * vmax / VMAX;
       if (dT < 120) vt = Math.min(vt, vtw + (vmax - vtw) * U.sstep(30, 120, dT));
     }
-    /* 重すぎ：鉄塔のむこうの急な坂で だんだん のぼれなくなる */
+    /* 重すぎ：鉄塔の手前の坂で だんだん のぼれなくなる（鉄塔をこえられない） */
     G.strain = 0;
     if (G.trip > 0 && G.dir > 0 && P.over() && !G.brake) {
-      var steep = U.sstep(TOWER_S - 30, TOWER_S + 200, along);
+      var steep = U.sstep(TOWER_S - 280, TOWER_S - 120, along);
       G.strain = steep;
       vt = Math.min(vt, vmax * (1 - steep));
     }
@@ -181,10 +182,10 @@
     var yaw, Rr, h, oyK;
     if (sc.zone === 'glory') {
       /* 太陽を背に、雲海にうつる影と虹の輪を見下ろす */
-      yaw = Math.atan2(-sun[0] / hl, -sun[2] / hl) + 0.32 + 0.06 * Math.sin(t * 0.3);
-      Rr = 30; h = 12;
+      yaw = Math.atan2(-sun[0] / hl, -sun[2] / hl) - 0.3 + 0.05 * Math.sin(t * 0.3);
+      Rr = 34; h = 22;
       var dep = Math.atan2(sun[1], hl);
-      oyK = 0.6 - f * Math.tan(dep) / Hh;
+      oyK = 0.56 - f * Math.tan(dep) / Hh;
     } else if (sc.zone === 'sunset') {
       yaw = Math.atan2(sun[0] / hl, sun[2] / hl) - 0.25 + 0.04 * t / 16;
       Rr = 34; h = 4; oyK = 0.5 - h * f / (Rr * Hh);
@@ -248,7 +249,7 @@
   G.push = function (dir) {
     var dtp = G.t - G.lastPush; G.lastPush = G.t;
     if (!dir) dir = Math.random() < 0.5 ? -1 : 1;
-    var cab = G.cabA, imp = 0.05;
+    var cab = G.cabA, imp = 0.06;
     if (cab.dphi * dir > 0.02) imp *= 1.7;
     if (G.phase === 'wait' || G.phase === 'arrive' || G.phase === 'view' || G.phase === 'home') imp *= 0.55;
     cab.dphi += imp * dir;
@@ -375,7 +376,7 @@
           G.gradeT = 1.4; G.fast = false;
           if (G.arrSpeed > 9) { G.cabA.dphi += 0.22; P.jiggle(1.6); G.emit('thud'); }
           G.vA = 0;
-        } else if (G.strain > 0.8 && G.vA < 0.5) {
+        } else if (G.strain > 0.8 && G.vA < 1.2) {
           /* 重すぎて とまった */
           G.phase = 'stall'; G.pt = 0; G.restow = true; G.emit('stall');
           camRet(1.5);
@@ -495,7 +496,7 @@
     /* 安全のための停止（ゆらしすぎ） */
     if (G.moving() && G.canStop() && Math.abs(G.cabA.phi) > 0.2) enterSafety();
     /* ゆれ */
-    G.phi0 = -0.2 * P.balance();
+    G.phi0 = -0.14 * P.balance();
     var xA = R.xAt(G.cabA.s), xB = R.xAt(G.cabB.s);
     var vxA = (xA - lastXA) / Math.max(dt, 1e-3), vxB = (xB - lastXB) / Math.max(dt, 1e-3);
     var axA = (vxA - (G.vxA || 0)) / Math.max(dt, 1e-3), axB = (vxB - (G.vxB || 0)) / Math.max(dt, 1e-3);

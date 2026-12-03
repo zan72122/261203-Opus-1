@@ -40,9 +40,9 @@
       back: { x: Wd - 306 * u, y: L.by + 6 * u, r: L.br * 0.86 }
     };
     /* 台車（駅のときだけ） */
-    var cartX0 = L.px + cw * 0.56 + 30 * u, cartX1 = Math.min(Wd - 40 * u, cartX0 + 330 * u);
+    var cartX0 = L.px + cw * 0.56 + 24 * u, cartX1 = Math.min(Wd - 30 * u, cartX0 + 380 * u);
     if (portrait) { cartX0 = Wd * 0.1; cartX1 = Wd * 0.9; }
-    L.cart = { x0: cartX0, x1: cartX1, y: portrait ? L.py + L.bot + 150 * u : L.py + L.fy + 4 * u, s: L.s * 0.8 };
+    L.cart = { x0: cartX0, x1: cartX1, y: portrait ? L.py + L.bot + 150 * u : L.py + L.fy + 4 * u, s: Math.min(L.s * 1.0, (cartX1 - cartX0) * 0.42) };
     H.lay = L;
     return L;
   }
@@ -77,6 +77,10 @@
     var y = C.y + row * (C.s * 0.42 + 14 * L.u);
     return { x: x, y: y, s: C.s };
   }
+
+  /* 確かめ用：台車の物・ゴンドラの中の物の 画面の位置 */
+  H.cartXY = function (it) { var p = cartPos(it); return { x: p.x, y: p.y - it.T.h * 0.5 * p.s - (it.T.float ? it.T.h * 0.4 * p.s : 0) }; };
+  H.cabXY = function (it) { var q = itemLocal(it); return toScreen(q.x, q.y, {}); };
 
   /* ---------- 入力 ---------- */
   var tmpo = {}, o3 = {};
@@ -178,6 +182,10 @@
       G.greet();
     } else if (h.kind === 'person') {
       var p = people[h.i]; p.vy = 1.8; p.wave = 2.5; G.emit('wave');
+      /* 乗りもの中は ゴンドラもゆれる（さわった側から押す） */
+      if (G.phase !== 'wait') G.push(people[h.i].x < 0 ? 1 : -1);
+    } else if (h.kind === 'item' && G.phase !== 'wait' && !h.it.T.float) {
+      G.push(h.it.x < 0 ? 0.6 : -0.6);
     } else if (h.kind === 'window') {
       if (G.phase === 'scenic' && G.scenic && G.scenic.zone === 'fog') addDoodle(h.lx, h.ly, true);
       else { G.push(h.side); }
@@ -419,27 +427,27 @@
     if (d < 0.05) return;
     var r = dx * V.rx + dz * V.rz;
     ad.x = V.ox + V.f * r / d; ad.y = V.oy - V.f * dy / d;
-    var R0 = V.f * 0.075;
+    var R0 = V.f * 0.09;
     c.save();
     c.globalAlpha = a;
-    /* 影（ゴンドラの形） */
-    c.fillStyle = 'rgba(70,80,110,0.45)';
-    var sw = R0 * 0.55;
-    c.beginPath(); c.ellipse(ad.x, ad.y + sw * 0.1, sw, sw * 0.42, 0, 0, Math.PI * 2); c.fill();
-    c.fillRect(ad.x - 1.5, ad.y - sw * 1.1, 3, sw * 0.8);
-    /* 虹の輪 */
-    var cols = [[150, 90, 220], [70, 120, 240], [80, 200, 120], [250, 230, 80], [250, 150, 60], [230, 70, 70]];
-    c.globalCompositeOperation = 'lighter';
+    /* 虹の輪（内がわ 青 → 外がわ 赤） */
+    var cols = [[120, 90, 220], [60, 130, 240], [60, 190, 120], [240, 210, 40], [250, 140, 40], [230, 60, 70]];
     for (var ring = 0; ring < 2; ring++) {
       for (var i = 0; i < cols.length; i++) {
-        var rad = R0 * (0.9 + ring * 0.75) + i * R0 * 0.09 * (1 + ring * 0.4);
-        c.strokeStyle = rgb(cols[i], (ring ? 0.16 : 0.3) * (0.7 + 0.3 * Math.sin(G.t * 1.5 + i)));
+        var rad = R0 * (0.8 + ring * 0.8) + i * R0 * 0.085 * (1 + ring * 0.4);
+        c.strokeStyle = rgb(cols[i], (ring ? 0.25 : 0.5) * (0.8 + 0.2 * Math.sin(G.t * 1.5 + i)));
         c.lineWidth = R0 * 0.09;
         c.beginPath(); c.arc(ad.x, ad.y, rad, 0, Math.PI * 2); c.stroke();
       }
     }
+    /* まん中：雲にうつった ゴンドラの影 */
+    var sw = R0 * 0.32;
+    c.fillStyle = 'rgba(70,80,120,0.55)';
+    if (c.roundRect) { c.beginPath(); c.roundRect(ad.x - sw, ad.y - sw * 0.25, sw * 2, sw * 0.7, sw * 0.2); c.fill(); } else c.fillRect(ad.x - sw, ad.y - sw * 0.25, sw * 2, sw * 0.7);
+    c.fillRect(ad.x - 1.5, ad.y - sw * 1.0, 3, sw * 0.8);
+    c.fillRect(ad.x - sw * 3, ad.y - sw * 1.05, sw * 6, 2);
     var gg = c.createRadialGradient(ad.x, ad.y, 0, ad.x, ad.y, R0 * 0.9);
-    gg.addColorStop(0, 'rgba(255,255,240,0.35)'); gg.addColorStop(1, 'rgba(255,255,240,0)');
+    gg.addColorStop(0, 'rgba(255,255,240,0.25)'); gg.addColorStop(1, 'rgba(255,255,240,0)');
     c.fillStyle = gg; c.beginPath(); c.arc(ad.x, ad.y, R0 * 0.9, 0, Math.PI * 2); c.fill();
     c.restore();
   }
@@ -482,15 +490,20 @@
     }
   }
   function leafPath(c, s) {
-    /* もみじ（5つのとがり） */
+    /* もみじ（5つの とがった葉先と 軸） */
+    var R = [1, 0.86, 0.62, 0.62, 0.86];
     c.beginPath();
-    for (var i = 0; i < 10; i++) {
-      var a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.42 : s;
+    for (var i = 0; i < 5; i++) {
+      var a = -Math.PI / 2 + i * Math.PI * 2 / 5, a2 = a + Math.PI / 5;
+      var r = s * R[i];
       if (i === 0) c.moveTo(Math.cos(a) * r, Math.sin(a) * r); else c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      c.quadraticCurveTo(Math.cos(a + 0.3) * r * 0.75, Math.sin(a + 0.3) * r * 0.75, Math.cos(a2) * s * 0.3, Math.sin(a2) * s * 0.3);
+      var a3 = a + Math.PI * 2 / 5, r3 = s * R[(i + 1) % 5];
+      c.quadraticCurveTo(Math.cos(a3 - 0.3) * r3 * 0.75, Math.sin(a3 - 0.3) * r3 * 0.75, Math.cos(a3) * r3, Math.sin(a3) * r3);
     }
     c.closePath();
+    c.moveTo(0, s * 0.2); c.lineTo(s * 0.06, s * 0.95); c.lineTo(-s * 0.04, s * 0.95); c.closePath();
   }
-
   /* 3D の上：すれちがいの合図・ゴンドラを押した時の小さな光 */
   function drawBack3D(c) { /* いまは何もしない（粒は drawParts） */ }
 
@@ -838,8 +851,8 @@
 
   /* はかり：半円の目もり（みどり→きいろ→だいだい）と針 */
   function drawDial(c, L, w, over) {
-    var u = L.u, r = (26 + 10 * L.k) * u;
-    var cx = L.px - L.cw * 0.5 - r * 0.2 + (V.H > V.W * 1.1 ? r * 1.4 : 0), cy = L.py - r * 0.2;
+    var u = L.u, r = (30 + 16 * L.k) * u;
+    var cx = L.px - L.cw * 0.5 + r * 0.6 + (V.H > V.W * 1.1 ? r * 1.4 : 0), cy = L.py - r * 0.35;
     if (cx - r < 4 * u) cx = r + 6 * u;
     c.save();
     c.fillStyle = 'rgba(255,255,255,0.9)';

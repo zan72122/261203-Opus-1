@@ -11,11 +11,11 @@
      w: 横はば（半分）  h: 高さ  kg: 重さ  mu: すべりにくさ  round: 転がる  tall: 倒れる  topA: 倒れるかたむき */
   var TYPES = P.TYPES = {
     crate:   { w: 0.165, h: 0.27, kg: 5.0, mu: 0.55 },                              /* まきの木箱（いちばん重い） */
-    milk:    { w: 0.072, h: 0.30, kg: 3.0, mu: 0.32, tall: true, topA: 0.30 },     /* ミルク缶 */
-    apples:  { w: 0.13, h: 0.17, kg: 2.0, mu: 0.34, tall: true, topA: 0.40, spill: true }, /* りんご箱 */
+    milk:    { w: 0.072, h: 0.30, kg: 3.0, mu: 0.32, tall: true, topA: 0.35 },     /* ミルク缶 */
+    apples:  { w: 0.13, h: 0.17, kg: 2.0, mu: 0.34, tall: true, topA: 0.42, spill: true }, /* りんご箱 */
     melon:   { w: 0.115, h: 0.19, kg: 2.5, round: true },                          /* すいか */
     ball:    { w: 0.066, h: 0.132, kg: 0.3, round: true, bouncy: true },           /* ボール */
-    bear:    { w: 0.075, h: 0.23, kg: 0.5, mu: 0.36, tall: true, topA: 0.24 },     /* くまのぬいぐるみ */
+    bear:    { w: 0.075, h: 0.23, kg: 0.5, mu: 0.36, tall: true, topA: 0.31 },     /* くまのぬいぐるみ */
     cat:     { w: 0.10, h: 0.14, kg: 0.8, mu: 0.6, alive: true },                  /* 駅のねこ */
     balloon: { w: 0.085, h: 0.40, kg: -1.6, float: true }                          /* ふうせん（軽くなる） */
   };
@@ -103,20 +103,23 @@
   /* ---------- 積む・おろす ---------- */
   function halfW(it) { return it.down ? it.T.h * 0.5 : it.T.w; }
   P.halfW = halfW;
-  /* 空いている所：奥（左）からつめていく */
+  /* 空いている所：はじめは まん中、つぎは 左・右・左・右…（重い物を先に積むと つりあう） */
+  var SPOTS = [0, -0.42, 0.42, -0.76, 0.76, -0.2, 0.2, -0.6, 0.6, -0.9, 0.9];
+  function fits(it, x, floor) {
+    var w = halfW(it);
+    if (x - w < -1 || x + w > 1) return false;
+    for (var i = 0; i < floor.length; i++) if (Math.abs(floor[i].x - x) < halfW(floor[i]) + w + 0.005) return false;
+    return true;
+  }
   function freeX(it) {
-    var w = halfW(it), x = -1 + w + 0.02, guard = 0;
-    var floor = P.cab.filter(function (o) { return o !== it && !o.T.float; });
-    var moved = true;
-    while (moved && guard++ < 30) {
-      moved = false;
-      for (var i = 0; i < floor.length; i++) {
-        var o = floor[i], ow = halfW(o);
-        if (Math.abs(o.x - x) < ow + w) { x = o.x + ow + w + 0.01; moved = true; }
-      }
+    var floor = P.cab.filter(function (o) { return o !== it && !o.T.float && !o.held; }), w = halfW(it), i, x;
+    for (i = 0; i < SPOTS.length; i++) {
+      x = U.clamp(SPOTS[i], -1 + w, 1 - w);
+      if (fits(it, x, floor)) return x;
     }
-    if (x > 1 - w) x = 1 - w - Math.random() * 0.2;
-    return x;
+    /* すきまをさがす */
+    for (x = -1 + w; x <= 1 - w; x += 0.02) if (fits(it, x, floor)) return x;
+    return (Math.random() * 2 - 1) * (1 - w);
   }
   P.load = function (it, x) {
     var i = P.cart.indexOf(it);
@@ -235,7 +238,7 @@
       var rollNow = it.T.round || (it.type === 'milk' && it.down);
       if (air) { /* 空中はそのまま */ }
       else if (rollNow) {
-        it.vx += (ax - 0.25 * it.vx) * dt;
+        it.vx += (ax - (it.T.kg > 2 ? 0.7 : 0.25) * it.vx) * dt;
       } else if (!it.T.alive) {
         var mu = it.T.mu * (it.down ? 1.3 : 1);
         if (Math.abs(it.vx) < 0.03 && Math.abs(Math.tan(tilt)) < mu) it.vx = 0;
@@ -307,10 +310,10 @@
 
   function hit(it, imp, ax) {
     if (!it.T) return;
-    if (it.type === 'melon' && !it.cracked && imp > 0.8) {
+    if (it.type === 'melon' && !it.cracked && imp > 1.1) {
       it.crack++;
       fx('crack', it.x, it.T.h * 0.6, it.crack);
-      if (it.crack >= 3) { it.cracked = true; it.vx = 0; emit('crack'); emit('sticker', 'melon'); }
+      if (it.crack >= 4) { it.cracked = true; it.vx = 0; emit('crack'); emit('sticker', 'melon'); }
       else emit('thunk');
     }
     if (it.T.tall && !it.down && imp > 1.05) topple(it, it.vx >= 0 ? 1 : -1);
@@ -358,7 +361,7 @@
   /* もどり値：{ stars 1..3, kind: great/ok/meh/empty, n: 運んだ数 } */
   P.grade = function (arrSpeed) {
     var n = 0, i;
-    for (i = 0; i < P.cab.length; i++) if (!(P.cab[i].cracked)) n++;
+    for (i = 0; i < P.cab.length; i++) if (!(P.cab[i].cracked && P.cab[i].eat >= 1)) n++;
     var mess = P.mess();
     var bump = arrSpeed > 9;
     if (P.stats) P.stats.bumpArr = bump ? 1 : 0;
