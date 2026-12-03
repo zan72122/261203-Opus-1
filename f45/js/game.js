@@ -63,7 +63,7 @@
     /* 縦向きは少し引いて、しっぽまで画面に入れる */
     this.F0 = Math.min((V.portrait ? 1.8 : 2.0) * W2, 2.45 * Hh);
     this.ox = V.portrait ? -2.2 : -0.9;
-    this.Fp = Math.min(1.05 * W2, 1.5 * Hh);
+    this.Fp = Math.min(0.86 * W2, 1.24 * Hh);
     /* 余韻：左下にヘリポート、右の夕焼けの空に小さくなるヘリ（広く写す） */
     var p = HL.heli.path, i = Math.min(p.n - 1, Math.round(90 / p.dt)), azH = Math.atan2(p.x[i], p.z[i]);
     var m = V.portrait ? 0.3 : 0.25;
@@ -81,16 +81,16 @@
   }
   /* 自由に飛ぶ間：ヘリが画面のはしに近づいたときだけ動く */
   function playView(out) {
-    var Fp = G.Fp, az = Math.atan2(H.x, H.z), half = Math.atan(0.5 * V.W / Fp), dz = half * 0.42;
-    if (G.pyaw === undefined) { G.pyaw = az; G.ppitch = 0.06; }
-    if (az > G.pyaw + dz) G.pyaw = az - dz;
-    if (az < G.pyaw - dz) G.pyaw = az + dz;
-    G.pyaw = U.clamp(G.pyaw, -32 * DEG, 44 * DEG);
+    /* 横：ヘリの方へ半分だけ向く。少しの動きでは止まったまま（背景の絵を使い回せる） */
+    var Fp = G.Fp, az = Math.atan2(H.x, H.z);
+    var want = U.clamp(az * 0.45, -12 * DEG, 12 * DEG);
+    if (G.pyaw === undefined) { G.pyaw = want; G.ppitch = 0.06; }
+    if (Math.abs(want - G.pyaw) > 4 * DEG || (Math.abs(want - G.pyaw) > 0.3 * DEG && Math.abs(az - G.pyaw) > 22 * DEG)) G.pyaw = want;
     var dist = Math.hypot(H.x, H.z), el = Math.atan2(H.y + 1.6 - HL.EYE, dist);
-    var lo = el - Math.atan((0.5 - 0.22) * V.H / Fp), hi = el - Math.atan((0.5 - 0.5) * V.H / Fp);
+    var lo = el - Math.atan((0.5 - 0.3) * V.H / Fp), hi = el - Math.atan((0.5 - 0.56) * V.H / Fp);
     if (G.ppitch < lo) G.ppitch = lo;
     if (G.ppitch > hi) G.ppitch = hi;
-    G.ppitch = U.clamp(G.ppitch, -0.02, 0.34);
+    G.ppitch = U.clamp(G.ppitch, -0.02, 0.46);
     out.yaw = G.pyaw; out.pitch = G.ppitch; out.F = Fp;
   }
   function camTarget(out) {
@@ -493,6 +493,7 @@
   G.onPut = function (it, impact) {
     if (it.kind === 'crate' && W.onMat(it.x, it.z, 0.7)) {
       var tier = it.apples < 4 ? 0 : impact < 1.15 ? 2 : impact < 2.5 ? 1 : 0;
+      this.lastTier = tier; this.lastImpact = impact;
       if (impact >= 2.5) { W.spillApples(it, 2, 1.6); AU.play('bonk'); }
       it.st = 'deliv'; it.delivT = 0;
       W.doorT = 4;
@@ -522,14 +523,18 @@
   /* 水をまき終わった */
   G.onPoured = function (b, amt, x, z) {
     var hl = W.HILL, hd = Math.hypot(x - hl.x, z - hl.z), rb = W.rainbow;
+    this.lastAmt = amt;
     if (hd < hl.R * 0.8) {
       W.wetHill = 1;
       if (amt >= 0.55) {
         if (W.hill < 2) {
+          /* なみなみのまま運べた＝二重の虹 */
+          var full = amt >= 0.9;
           W.hill++; SV.data.hill = W.hill; SV.write();
-          rb.k = W.hill >= 2 ? 2 : 1; rb.amp = 1; rb.hold = 34;
-          FX.sparkle(x, W.hillH(x, z) + 2, z, 16, 4, 1); AU.play('rainbow');
-          this.result(W.hill === 1 ? 'rainbow' : 'flowers', hl.x, hl.H + 4, hl.z, 2);
+          rb.k = W.hill >= 2 || full ? 2 : 1; rb.amp = 1; rb.hold = full ? 44 : 34;
+          FX.sparkle(x, W.hillH(x, z) + 2, z, full ? 28 : 16, 4, 1); AU.play('rainbow');
+          if (full) { FX.sparkle(hl.x, hl.H + 7, hl.z, 14, 9, 0); AU.play('great'); }
+          this.result(W.hill === 1 ? 'rainbow' : 'flowers', hl.x, hl.H + 4, hl.z, full ? 2 : 1);
           if (W.hill === 1) {} else FX.petals(hl.x, hl.H, hl.z, 24);
         } else {
           /* やりすぎ：あふれて流れる（ローターの風で乾かせる） */
@@ -608,11 +613,14 @@
       H.localToScreen(-0.5, 1.6, H.nearSide() * 1.2, HP2);
       if (Math.hypot(x - HP2.x, y - HP2.y) < Math.max(40, 1.3 * H.ss)) return { k: 'door' };
     }
-    /* つっている荷物 */
+    /* つっている荷物（からのバケツが池の前にあるときは池を優先） */
     if (P.load) {
       var ld = P.load;
       cam.proj(ld.x, ld.y - ld.hang * 0.7, ld.z, HP2);
-      if (Math.hypot(x - HP2.x, y - HP2.y) < Math.max(36, 1.1 * HP2.s)) return { k: 'load', it: ld };
+      if (Math.hypot(x - HP2.x, y - HP2.y) < Math.max(36, 1.1 * HP2.s)) {
+        if (ld.kind === 'bucket' && ld.water < 0.5 && pondHit(x, y, PH)) return { k: 'pond', x: PH.x, z: PH.z };
+        return { k: 'load', it: ld };
+      }
     }
     /* ヘリ */
     if (this.heliHit(x, y)) return { k: 'heli' };
@@ -634,6 +642,7 @@
     if (x > B.x0 && x < B.x1 && y > B.y0 && y < B.y1) return { k: 'house' };
     /* 山 */
     if (W.hillHull.length > 4 && inPoly(W.hillHull, x, y)) return { k: 'hill' };
+    if (pondHit(x, y, PH)) return { k: 'pond', x: PH.x, z: PH.z };
     /* 地面の上の場所 */
     var gh = cam.toGround(x, y, GP);
     if (gh && GP.d < 140) {
@@ -644,6 +653,18 @@
     }
     return { k: 'sky', x: x, y: y };
   };
+  /* 池（遠くて細く見えるので、画面の上で広めにさわれる） */
+  var PH = { k: 'pond', x: 0, z: 0 }, PG = {}, PG2 = {};
+  function pondHit(x, y, out) {
+    var po = W.POND;
+    cam.proj(po.x, 0, po.z, PG); cam.proj(po.x + po.rx, 0, po.z, PG2);
+    if (PG.z <= 0) return false;
+    var prx = Math.abs(PG2.x - PG.x) + 18, pry = Math.max(42, prx * 0.3);
+    var ex = (x - PG.x) / prx, ey = (y - PG.y) / pry;
+    if (ex * ex + ey * ey >= 1) return false;
+    out.k = 'pond'; out.x = U.clamp(po.x + (x - PG.x) / prx * po.rx, po.x - po.rx * 0.75, po.x + po.rx * 0.75); out.z = po.z;
+    return true;
+  }
   var LP = {}, BOX = [[2.8, 1.5], [-7.2, 2.6], [0, 0], [0, 3.3], [2.4, 0.1], [-2, 0.1], [-6.9, 3.1]];
   G.heliHit = function (x, y) {
     if (H.ss === undefined) return false;

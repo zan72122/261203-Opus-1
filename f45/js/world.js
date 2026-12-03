@@ -12,12 +12,12 @@
     ver: 0
   };
   /* 置き場所（見る人のまわりの弧の上） */
-  var POND = W.POND = { x: -27, z: 31, rx: 6.0, rz: 4.2 };
-  var HILL = W.HILL = { x: 52, z: 37, R: 15, H: 10 };
-  var HOUSE = W.HOUSE = { x: 25, z: 42, w: 6, d: 5, wall: 3.0, ridge: 5.3 };
-  var MAT = W.MAT = { x: 15.5, z: 33.5, s: 1.8 };
-  var CRATE_HOME = W.CRATE_HOME = { x: -10.6, z: 33.2 };
-  var BUCKET_HOME = W.BUCKET_HOME = { x: -18.6, z: 27.2 };
+  var POND = W.POND = { x: -18, z: 42, rx: 7.0, rz: 5.0 };
+  var HILL = W.HILL = { x: 27, z: 66, R: 13.5, H: 9 };
+  var HOUSE = W.HOUSE = { x: 16.5, z: 47.5, w: 6, d: 5, wall: 3.0, ridge: 5.3 };
+  var MAT = W.MAT = { x: 11.6, z: 39, s: 1.8 };
+  var CRATE_HOME = W.CRATE_HOME = { x: -10, z: 35 };
+  var BUCKET_HOME = W.BUCKET_HOME = { x: -13, z: 31 };
   var SOCK = W.SOCK = { x: 10.5, z: 47 };
   W.CRATE_HANG = 1.8; W.BUCKET_HANG = 1.55;
 

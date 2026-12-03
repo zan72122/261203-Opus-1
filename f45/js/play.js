@@ -9,7 +9,7 @@
   var PROF = {
     careful: { v: 3.2, a: 1.8, vy: 1.3, j: 4 },
     cruise: { v: 7, a: 4.2, vy: 2.6, j: 10 },
-    dash: { v: 13, a: 9.5, vy: 4.2, j: 60 }
+    dash: { v: 13, a: 8, vy: 4.2, j: 25 }
   };
 
   var P = HL.play = {
@@ -22,7 +22,9 @@
     gust: { st: 'none', t: 0, str: 0, next: 12, blew: false, max: 0 },
     taps: [], wobble: 0, wobT: 9
   };
-  P.WDIR = WDIR; P.ROPE = ROPE;
+  P.WDIR = WDIR; P.ROPE = ROPE; P.PROF = PROF;
+  /* 荷物のゆれのおさまりやすさ（そっと＞ふつう＞いそぎ） */
+  P.DRAGK = { careful: 7, cruise: 3.5, dash: 0.8 };
 
   P.init = function () {
     H = HL.heli; W = HL.world; FX = HL.fx; AU = HL.audio; G = HL.game; SV = HL.save;
@@ -72,7 +74,7 @@
 
   function clampArea(o) {
     var d = Math.hypot(o.x, o.z), az = Math.atan2(o.x, o.z);
-    d = U.clamp(d, 16, 70); az = U.clamp(az, -62 * DEG, 70 * DEG);
+    d = U.clamp(d, 16, 80); az = U.clamp(az, -40 * DEG, 42 * DEG);
     o.x = Math.sin(az) * d; o.z = Math.cos(az) * d;
     return o;
   }
@@ -108,6 +110,10 @@
     return dh;
   }
 
+  /* 近くでは高く上がりすぎない（画面からはみ出さない） */
+  function maxAlt(x, z) { return Math.min(22, 3 + Math.hypot(x, z) * 0.25); }
+  P.maxAlt = maxAlt;
+
   /* ---------- 毎フレーム ---------- */
   var HK = {}, tmp = {};
   P.update = function (dt) {
@@ -141,9 +147,9 @@
     /* 地面・屋根・山をよける（荷物の分も） */
     var lowering = it && it.lower;
     var la = 1.1, fx = H.x + this.vx * la, fz = H.z + this.vz * la;
-    var need = lowering ? Math.max(W.heliFloor(H.x, H.z), W.heliFloor(fx, fz)) : Math.max(carryY(H.x, H.z), carryY(fx, fz), carryY((H.x + fx) / 2, (H.z + fz) / 2)) - (it && it.type === 'land' ? 2.5 : 0);
+    var need = lowering ? Math.max(W.heliFloor(H.x, H.z), W.heliFloor(fx, fz)) - (it.type === 'land' ? 3 : 0) : Math.max(carryY(H.x, H.z), carryY(fx, fz), carryY((H.x + fx) / 2, (H.z + fz) / 2)) - (it && it.type === 'land' ? 2.5 : 0);
     if (it && (it.type === 'hover' || it.type === 'goto')) need = Math.max(W.heliFloor(H.x, H.z) + 1.4, W.heliFloor(fx, fz) + 1.4, this.load ? Math.max(carryY(H.x, H.z), carryY(fx, fz)) - 0.9 : 0);
-    ty = U.clamp(Math.max(ty, need), 0, 24);
+    ty = U.clamp(Math.max(Math.min(ty, maxAlt(H.x, H.z)), need), lowering ? -3 : 0, 24);
 
     if (this.dizzy > 0) {
       /* 目が回る：その場でくるくる、少し下がる */
@@ -161,7 +167,7 @@
       this.vx += WDIR.x * 7.5 * bk * dt; this.vz += WDIR.z * 7.5 * bk * dt;
       this.vx *= Math.exp(-0.35 * dt); this.vz *= Math.exp(-0.35 * dt);
       this.vy += (-0.5 - this.vy) * dt;
-      H.h += 1.3 * bk * dt;
+      H.h += 0.8 * bk * dt;
       if (this.blown <= 0) { this.recover = 1.8; this.rel = relOf(H.h); }
     } else {
       var k = this.recover > 0 ? 0.45 : 1;
@@ -175,8 +181,9 @@
     H.x += this.vx * dt; H.y += this.vy * dt; H.z += this.vz * dt;
     /* はみ出さない */
     TG.x = H.x; TG.z = H.z; clampArea(TG);
-    if (TG.x !== H.x || TG.z !== H.z) { this.vx *= 0.9; this.vz *= 0.9; H.x = TG.x; H.z = TG.z; }
-    if (H.y > 24) { H.y = 24; this.vy = Math.min(0, this.vy); }
+    if (Math.abs(TG.x - H.x) + Math.abs(TG.z - H.z) > 1e-4) { this.vx *= 0.9; this.vz *= 0.9; H.x = TG.x; H.z = TG.z; }
+    var ma = Math.max(maxAlt(H.x, H.z), W.heliFloor(H.x, H.z) + 6) + 1;
+    if (H.y > ma) { H.y = ma; this.vy = Math.min(0, this.vy); }
     var hf = W.heliFloor(H.x, H.z);
     if (H.y < hf) {
       if (it && it.type === 'land' && W.canLand(H.x, H.z)) { this.touchDown(it); return; }
@@ -205,8 +212,8 @@
     var vf = this.vx * ch + this.vz * shh;
     var pT = U.clamp(-af * 0.045 - vf * 0.012, -0.32, 0.22);
     var rT = U.clamp(ar * 0.05, -0.35, 0.35);
-    if (this.blown > 0) { rT += 0.28 * Math.sin(HL.time * 3.1); pT += 0.1 * Math.sin(HL.time * 2.3); }
-    if (this.dizzy > 0) { rT += 0.12 * Math.sin(HL.time * 6) * H.dizzy; }
+    if (this.blown > 0) { pT *= 0.5; rT = rT * 0.5 + 0.17 * Math.sin(HL.time * 3.1); pT += 0.07 * Math.sin(HL.time * 2.3); }
+    if (this.dizzy > 0) { pT *= 0.35; rT = rT * 0.35 + 0.1 * Math.sin(HL.time * 6) * H.dizzy; }
     H.p = U.damp(H.p, pT, 3, dt);
     H.r = U.damp(H.r, rT, 3, dt);
     /* 手をふる */
@@ -221,7 +228,7 @@
     if (this.rope < 0.02) { this.swing = 0; return; }
     H.localToWorld(0, BELLY, 0, HK);
     var o = this.load || this.hk, ld = this.load;
-    var hang = ld ? ld.hang : 0.3, drag = ld ? (ld.kind === 'crate' ? 0.2 : 0.28) : 1.6;
+    var hang = ld ? ld.hang : 0.3, drag = ld ? (ld.kind === 'crate' ? 0.2 : 0.28) * (P.DRAGK[P.mode] || 1) : 1.6;
     var n = Math.max(1, Math.ceil(dt * 120)), h = dt / n, wnd = this.windAt() * (ld ? 0.12 : 0.05);
     var grounded = false, impact = 0;
     for (var s = 0; s < n; s++) {
@@ -276,7 +283,16 @@
       var sp = this.swing > 0.36 ? (this.swing - 0.36) * 1.3 : 0;
       if (this.dizzy > 0) sp += 0.45 * H.dizzy;
       if (sp > 0) {
-        ld.water = Math.max(0, ld.water - sp * dt);
+        var lost = Math.min(ld.water, sp * dt);
+        ld.water -= lost;
+        /* こぼれた水は下に水たまり（池なら波・山ならしめる） */
+        ld.spill = (ld.spill || 0) + lost;
+        if (ld.spill > 0.18) {
+          ld.spill = 0;
+          if (W.inPond(ld.x, ld.z, 0.5)) W.ripple(ld.x, ld.z, 2, 1.2);
+          else if (W.hillH(ld.x, ld.z) > 0.3) W.wetHill = Math.max(W.wetHill, 0.5);
+          else W.puddle(ld.x + ld.vx * 0.3, ld.z + ld.vz * 0.3, 0.7);
+        }
         for (var q = 0; q < 3; q++) if (Math.random() < sp * 3) FX.add(FX.K.DROP, ld.x, ld.y - 0.8, ld.z, ld.vx + (Math.random() - 0.5) * 3, 1, ld.vz + (Math.random() - 0.5) * 3, 1.2, 0.06);
       } else if (Math.random() < dt * 3 * ld.water) FX.drip(ld.x, ld.y - ld.hang, ld.z);
     }
@@ -518,6 +534,7 @@
     var onPad = W.onPad(H.x, H.z), off = Math.hypot(H.x, H.z - PZ);
     var q;
     if (vy > 2.2) q = 0; else if (vy < 0.75 && (!onPad || off < 2.2)) q = 2; else q = 1;
+    G.lastLand = { q: q, vy: vy, off: off, mode: this.mode };
     G.onTouchDown(q, onPad, off, vy);
   };
   P.liftOff = function (ty) {
@@ -580,9 +597,14 @@
           G.result('wind', H.x, H.y + 3, H.z, 0);
         }
       }
+      if (this.brace) gu.braced = (gu.braced || 0) + dt;
       if (gu.t >= gu.dur) {
-        if (!gu.blew && gu.str > 0.7 && !this.ground && H.y > 1 && gu.max > 0.12) G.result('brace', H.x, H.y + 3, H.z, 2);
-        gu.st = 'none';
+        /* ふんばって（ヘリを押さえて）しのいだ＝シール。低く飛んでしのいだ＝小さなきらきら */
+        if (!gu.blew && gu.str > 0.6 && !this.ground && H.y > 0.8) {
+          if (gu.braced > gu.dur * 0.5) G.result('brace', H.x, H.y + 3, H.z, 2);
+          else { FX.sparkle(H.x, H.y + 1.5, H.z, 5, 1.6, 1); AU.play('soft'); }
+        }
+        gu.st = 'none'; gu.braced = 0;
       }
     }
   };
