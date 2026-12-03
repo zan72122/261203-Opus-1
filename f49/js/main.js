@@ -21,6 +21,7 @@
   GM.init();
   GM.camY = L.H / 2;
   if (KT.birds) KT.birds.init();
+  if (KT.param('reset', '')) KT.fx.reset();
   if (skip > 0) GM.skip(skip);
 
   var DOLLK = 1.42;

@@ -310,20 +310,20 @@
       var o = c.createOscillator(); o.type = 'sawtooth';
       o.frequency.setValueAtTime(520, ts); o.frequency.exponentialRampToValueAtTime(300, ts + 0.1);
       var bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.5;
-      var gn = c.createGain(); gn.gain.setValueAtTime(0, ts); gn.gain.linearRampToValueAtTime(0.06, ts + 0.012); gn.gain.exponentialRampToValueAtTime(0.0005, ts + 0.13);
+      var gn = c.createGain(); gn.gain.setValueAtTime(0, ts); gn.gain.linearRampToValueAtTime(0.13, ts + 0.012); gn.gain.exponentialRampToValueAtTime(0.0005, ts + 0.13);
       o.connect(bp); bp.connect(gn); out(gn, p, 0.3); o.start(ts); o.stop(ts + 0.15);
-      noise(0.06, 'bandpass', 1400, 1, 0.03, p, ts, 0.2);
+      noise(0.06, 'bandpass', 1400, 1, 0.06, p, ts, 0.2);
     }
   }
   A.sfx = function (name, v) {
     if (!c || c.state !== 'running') return;
     var t0 = c.currentTime + 0.01, i;
     switch (name) {
-      case 'whoosh': noise(0.35, 'bandpass', 900, 0.8, 0.05, -0.3, t0, 0.2); tone('sine', 500, 900, 0.3, 0.02, -0.3, t0, 0.2); break;
+      case 'whoosh': noise(0.35, 'bandpass', 900, 0.8, 0.09, -0.3, t0, 0.2); tone('sine', 500, 900, 0.3, 0.04, -0.3, t0, 0.2); break;
       case 'clack': noise(0.03, 'highpass', 2500, 0.7, 0.09, 0, t0, 0.3); tone('triangle', v === 'B' ? 700 : v === 'S' ? 1100 : 900, 600, 0.08, 0.06, 0, t0, 0.3);
         play('n' + (v === 'B' ? 0 : v === 'S' ? 2 : 4), 2, 0.12, 0, 0.5); break;
       case 'plop': tone('sine', 300, 520, 0.12, 0.06, -0.5, t0, 0.2); noise(0.03, 'lowpass', 900, 0.8, 0.05, -0.5, t0, 0.1); break;
-      case 'rattle': for (i = 0; i < 4; i++) noise(0.03, 'bandpass', 1400 + i * 200, 2, 0.05, 0, t0 + i * 0.06, 0.2); break;
+      case 'rattle': for (i = 0; i < 4; i++) noise(0.03, 'bandpass', 1400 + i * 200, 2, 0.14, 0, t0 + i * 0.06, 0.2); break;
       case 'ratchet': for (i = 0; i < 3; i++) noise(0.018, 'highpass', 2600, 0.7, 0.07, 0.1, t0 + i * 0.05, 0.15);
         tone('triangle', 900 + (v || 1) * 90, 1000 + (v || 1) * 90, 0.06, 0.04, 0.1, t0 + 0.15, 0.2); break;
       case 'boing': boing(t0, 180, 620, 0.9, 0.13); noise(0.08, 'highpass', 2000, 0.7, 0.05, 0, t0, 0.3); break;
@@ -333,7 +333,7 @@
       case 'hop': boing(t0, 300, 900, 0.5, 0.07); break;
       case 'puff': noise(0.45, 'lowpass', 900, 0.6, 0.06, 0, t0, 0.3); tone('sine', 200, 140, 0.2, 0.04, 0, t0, 0.2); break;
       case 'stall': tone('sine', 300, 160, 0.4, 0.06, 0, t0, 0.3); noise(0.6, 'lowpass', 800, 0.6, 0.06, 0, t0 + 0.15, 0.3); break;
-      case 'wind-down': for (i = 0; i < 6; i++) tone('sine', 700 - i * 80, 650 - i * 80, 0.18, 0.03, 0, t0 + i * (0.12 + i * 0.05), 0.4); break;
+      case 'wind-down': for (i = 0; i < 6; i++) tone('sine', 700 - i * 80, 650 - i * 80, 0.18, 0.06, 0, t0 + i * (0.12 + i * 0.05), 0.4); break;
       case 'tilt': tone('triangle', 300, 220, 0.3, 0.06, 0, t0, 0.3); noise(0.15, 'bandpass', 700, 1.5, 0.08, 0, t0, 0.3); break;
       case 'fixed': noise(0.02, 'highpass', 3000, 0.7, 0.08, 0, t0, 0.3); play('n2', 1, 0.2, 0, 0.6, t0 + 0.05); play('n4', 1, 0.2, 0, 0.6, t0 + 0.17); play('n5', 1, 0.22, 0, 0.6, t0 + 0.29); break;
       case 'knock': knock(t0, v || 1, 0); knock(t0 + 0.13, (v || 1) * 0.8, 0); break;
@@ -353,9 +353,9 @@
       case 'yawn': tone('sine', 350, 500, 0.4, 0.03, 0, t0, 0.3); tone('sine', 500, 260, 0.7, 0.03, 0, t0 + 0.4, 0.3); break;
       case 'bark': bark(t0, (Math.random() - 0.5) * 0.6); break;
       case 'pop': tone('sine', 300, 900, 0.08, 0.07, 0, t0, 0.2); break;
-      case 'question': tone('sine', 500, 520, 0.12, 0.05, 0, t0, 0.3); tone('sine', 560, 820, 0.22, 0.05, 0, t0 + 0.16, 0.3); break;
+      case 'question': tone('sine', 500, 520, 0.12, 0.12, 0, t0, 0.3); tone('sine', 560, 820, 0.22, 0.12, 0, t0 + 0.16, 0.3); break;
       case 'oops-tr': trumpet([392, 415], 0.3, t0); trumpet([370, 392], 0.5, t0 + 0.32); break;
-      case 'scurry': for (i = 0; i < 12; i++) noise(0.02, 'bandpass', 1800 + (i % 3) * 300, 2, 0.04, (i & 1) ? -0.3 : 0.3, t0 + i * 0.07, 0.1); break;
+      case 'scurry': for (i = 0; i < 12; i++) noise(0.02, 'bandpass', 1800 + (i % 3) * 300, 2, 0.1, (i & 1) ? -0.3 : 0.3, t0 + i * 0.07, 0.1); break;
       case 'bonk': boing(t0, 150, 300, 0.5, 0.12); noise(0.06, 'lowpass', 600, 0.8, 0.1, 0, t0, 0.3); break;
       case 'twinkle': for (i = 0; i < 8; i++) play('n' + [0, 2, 4, 5, 3, 5, 4, 5][i], 2, 0.1, (i & 1) ? -0.4 : 0.4, 0.8, t0 + i * 0.09); play('big', 1, 0.3, 0, 0.9, t0); break;
       case 'sparkle': for (i = 0; i < 5; i++) play('n' + (1 + Math.floor(Math.random() * 5)), 2, 0.07, (Math.random() - 0.5), 0.8, t0 + i * 0.06); break;
