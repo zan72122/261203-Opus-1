@@ -256,7 +256,7 @@
       var p = rpt(fr, gl.u, gl.w || 0, 3.62);
       var x = p[0] + gl.ox * a * 30, y = p[1] + a * 14, z = p[2] + gl.oz * a * 30;
       if (!cam.p(x, y, z)) continue;
-      var kk = cam.f / Math.max(1, cam.sz), sz = 0.55 * kk;
+      var kk = cam.f / Math.max(1, cam.sz), sz = 1.0 * kk;
       if (sz < 1.2) continue;
       var sx = cam.sx, sy = cam.sy, face = gl.face || 1;
       var body = U.css(U.mix3([0.97, 0.97, 0.96], [0.25, 0.27, 0.34], dark * 0.7));
@@ -274,9 +274,10 @@
       ctx.strokeStyle = '#e0903a'; ctx.lineWidth = Math.max(0.8, sz * 0.07);
       ctx.beginPath(); ctx.moveTo(sx - sz * 0.08, sy - sz * 0.25); ctx.lineTo(sx - sz * 0.08, sy + hop * 0);
       ctx.moveTo(sx + sz * 0.08, sy - sz * 0.25); ctx.lineTo(sx + sz * 0.08, sy); ctx.stroke();
-      /* からだ・しっぽ・はね */
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.ellipse(sx, sy - sz * 0.45 + bob, sz * 0.42, sz * 0.24, 0, 0, U.TAU); ctx.fill();
+      /* からだ・しっぽ・はね（うすいふちどりで空や海から浮かせる） */
+      ctx.fillStyle = body; ctx.strokeStyle = 'rgba(60,70,90,0.55)'; ctx.lineWidth = Math.max(1, sz * 0.05);
+      ctx.beginPath(); ctx.ellipse(sx, sy - sz * 0.45 + bob, sz * 0.42, sz * 0.24, 0, 0, U.TAU); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx + face * sz * 0.36, sy - sz * 0.72 + bob, sz * 0.17, 0, U.TAU); ctx.stroke();
       ctx.fillStyle = U.css(U.mix3([0.55, 0.6, 0.66], [0.2, 0.22, 0.3], dark * 0.7));
       ctx.beginPath(); ctx.ellipse(sx - face * sz * 0.08, sy - sz * 0.5 + bob, sz * 0.3, sz * 0.13, 0, 0, U.TAU); ctx.fill();
       ctx.fillStyle = body;

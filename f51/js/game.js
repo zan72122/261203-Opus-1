@@ -176,8 +176,8 @@
   /* 近くから（海の上で止まったとき：カモメや煙が見えるように） */
   function shotNear() {
     var c = trainCenter(), nx = -c.sn, nz = c.c;
-    var along = 2, lat = -27 - G.tr.nc * 1.5, y = R.BT + 4.5;
-    return pose(c.x + c.c * along + nx * lat, y + Math.sin(G.t * 0.3) * 0.3, c.z + c.sn * along + nz * lat, sideYaw(c) + 0.06, -0.06, 1.05);
+    var gl = G.tr.gulls.length > 0, along = 2, lat = -27 - G.tr.nc * 1.5, y = R.BT + (gl ? 7 : 4.5);
+    return pose(c.x + c.c * along + nx * lat, y + Math.sin(G.t * 0.3) * 0.3, c.z + c.sn * along + nz * lat, sideYaw(c) + 0.06, gl ? -0.12 : -0.06, 1.05);
   }
   var LB = null;
   function shotLookBack() {
@@ -325,7 +325,7 @@
     if (!G.auto && G.idle > 25 && !G.fault && Math.abs(tr.v) < 0.05 && !G.tail) {
       /* しばらくさわらなければ、また自動で */
       G.auto = true; G.pow = 0; G.brk = 0;
-      if (Math.abs(G.e) > 8 && G.doorT < 0.5) G.autoGo = 0;
+      if (Math.abs(G.e) > 6 && G.doorT < 0.5) G.autoGo = 0;
     }
     if (G.fault && G.ft > 18 && G.idle > 12) autoRepair();
     if (!G.auto) return;
@@ -351,13 +351,15 @@
   function autoAccel(dt) {
     var tr = G.tr, v = tr.v;
     var k = G.stK;
-    if ((k === G.k0 && G.D < R.LS * 0.5) || tr.s - stopS(k) > -0.5) k++;
+    /* 出発したばかりの駅、または通りすぎた駅なら、次の駅をめざす（着く直前に次へ切りかえない） */
+    var past = tr.s - stopS(k);
+    if ((k === G.k0 && G.D < R.LS * 0.5) || past > 2 || (past > -0.5 && G.autoGo < 2)) k++;
     var dist = stopS(k) - tr.s;
     var u = G.u, lim = u < 400 ? 17 : u < 1390 ? 21 : 14;
     if (G.autoGo < 0 && v < 0.05) return 0;
     var vb = Math.sqrt(2 * 0.9 * Math.max(0, dist)) + 0.15;
     var target = Math.min(lim, G.vlim - 1, vb);
-    if (dist < 0.05 && v < 0.6) { tr.s = tr.s + Math.max(0, dist); tr.v = 0; G.autoGo = -1; return 0; }
+    if (dist < 0.05 && v < 0.6) { tr.s = tr.s + Math.max(0, dist); tr.v = 0; G.autoGo = -1; return null; }
     if (v < target) return 0.95 * U.clamp(0.35 + G.autoGo * 0.5, 0, 1);
     return -Math.min(1.0, (v - target) / dt);
   }
@@ -385,6 +387,7 @@
       return;
     } else if (G.auto) {
       a = autoAccel(dt);
+      if (a === null) { G.drag = 0; G.lean = U.approach(G.lean, 0, 4, dt); return; }  /* 駅の止まる位置にぴたり */
     } else if (G.brk > 0) {
       a = -BRK[G.brk];
       if (G.brk === 3 && v > 7 && !G.lurchOn) { G.lurchOn = true; tr.lurch = 1; G.trip.hard++; AU().oops(); G.stamp('lurch'); }
@@ -692,11 +695,17 @@
 
   /* ---------- カモメ ---------- */
   function gullsLand() {
-    var tr = G.tr, n = 3 + ((Math.random() * 3) | 0);
+    var tr = G.tr, n = 3 + ((Math.random() * 3) | 0), o = {}, W = cam.W || 1200;
     tr.gulls.length = 0;
     for (var i = 0; i < n; i++) {
-      var k = (Math.random() * tr.nc) | 0, a = Math.random() * U.TAU;
-      tr.gulls.push({ k: k, u: 2 + Math.random() * (tr.cars[k].lb - 4), w: (Math.random() - 0.5) * 1.2, land: -i * 0.35, ph: Math.random() * 9,
+      /* 見えている屋根にとまる（画面の外にとまっても見えないので、何回か選びなおす） */
+      var k = 0, u = 0, a = Math.random() * U.TAU;
+      for (var tries = 0; tries < 14; tries++) {
+        k = (Math.random() * tr.nc) | 0; u = 2 + Math.random() * (tr.cars[k].lb - 4);
+        TR.roofPoint(tr, k, u, o);
+        if (cam.p(o.x, o.y, o.z) && cam.sx > W * 0.1 && cam.sx < W * 0.88) break;
+      }
+      tr.gulls.push({ k: k, u: u, w: (Math.random() - 0.5) * 1.2, land: -i * 0.35, ph: Math.random() * 9,
         ox: Math.cos(a), oz: Math.sin(a) * 0.5 - 0.6, face: Math.random() < 0.5 ? 1 : -1, hop: 0, hopT: 2 + Math.random() * 4 });
     }
     AU().gull();
