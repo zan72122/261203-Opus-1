@@ -1,0 +1,345 @@
+/* 輪転印刷機 — 印刷する絵（文字は使わない）
+   絵は「色の面」と「黒い線」で描き、色の面を C・M・Y に、線を K（墨）に分ける（色分解）。
+   4色のインキを順に重ねた段階（墨だけ → +藍 → +紅 → +黄）の絵を起動時に作る。
+   紙の上で x（流れる向き）＝絵の横、z（奥）＝絵の上。 */
+(function (g) {
+  'use strict';
+  var RP = g.RP, U = RP.U;
+  var A = RP.art = {};
+  var TW = A.TW = 224, TH = A.TH = 320;          /* 1ページ（0.7m × 1.0m）のテクスチャ */
+  /* インキ（全面に刷ったときに通す光の割合）と紙の色 */
+  var INK = A.INK = [
+    [0.13, 0.13, 0.15],   /* K 墨 */
+    [0.00, 0.66, 0.95],   /* C 藍 */
+    [0.96, 0.16, 0.56],   /* M 紅 */
+    [1.00, 0.92, 0.05]    /* Y 黄 */
+  ];
+  var PAPER = A.PAPER = [0.975, 0.972, 0.96];
+  A.inkCss = INK.map(function (c) { return U.css(c); });
+
+  /* ---------- 絵の部品 ---------- */
+  function circ(c, x, y, r) { c.moveTo(x + r, y); c.arc(x, y, r, 0, U.TAU); }
+  function ell(c, x, y, rx, ry, rot) { c.moveTo(x + rx * Math.cos(rot || 0), y + rx * Math.sin(rot || 0)); c.ellipse(x, y, rx, ry, rot || 0, 0, U.TAU); }
+  function poly(c, pts) { c.moveTo(pts[0], pts[1]); for (var i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); }
+  /* もこもこの雲 */
+  function cloud(c, x, y, s) {
+    circ(c, x, y, 52 * s); circ(c, x + 60 * s, y - 22 * s, 62 * s); circ(c, x + 125 * s, y, 50 * s);
+    c.moveTo(x - 40 * s, y + 20 * s); c.rect(x - 40 * s, y, 205 * s, 48 * s);
+  }
+  function cloudOutline(c, x, y, s) {
+    c.moveTo(x - 50 * s, y + 46 * s);
+    c.arc(x, y, 52 * s, Math.PI * 0.85, Math.PI * 1.62);
+    c.arc(x + 60 * s, y - 22 * s, 62 * s, Math.PI * 1.12, Math.PI * 1.88);
+    c.arc(x + 125 * s, y, 50 * s, Math.PI * 1.4, Math.PI * 2.2);
+    c.lineTo(x - 50 * s, y + 46 * s);
+  }
+  function star(c, x, y, r, rot) {
+    for (var i = 0; i < 10; i++) {
+      var a = rot + i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.45 : r;
+      if (i === 0) c.moveTo(x + rr * Math.cos(a), y + rr * Math.sin(a)); else c.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+    }
+    c.closePath();
+  }
+  function vgrad(c, y0, y1, stops) {
+    var gr = c.createLinearGradient(0, y0, 0, y1);
+    for (var i = 0; i < stops.length; i += 2) gr.addColorStop(stops[i], stops[i + 1]);
+    return gr;
+  }
+
+  /* 1つの絵：els は [path(c), 塗り, 線の太さ] の並び。mode='fill' は色の面、'line' は黒い線だけ */
+  function paint(c, els, mode) {
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      c.beginPath(); e[0](c);
+      if (mode === 'fill') { if (e[1]) { c.fillStyle = typeof e[1] === 'function' ? e[1](c) : e[1]; c.fill('nonzero'); } }
+      else if (e[2]) { c.lineWidth = e[2]; c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = '#000'; c.stroke(); }
+      if (mode === 'line' && e[3]) { c.fillStyle = '#000'; c.fill(); }   /* 目など、墨でぬる所 */
+    }
+  }
+
+  var DESIGNS = A.DESIGNS = [];
+
+  /* 1. くじらの海 */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 470); }, function (c) { return vgrad(c, 0, 470, [0, '#5fb7ef', 1, '#d9f1ff']); }]);
+    E.push([function (c) { circ(c, 805, 150, 78); }, '#ffcf2e', 7]);
+    E.push([function (c) { cloud(c, 150, 150, 1.0); }, '#ffffff', 0]);
+    E.push([function (c) { cloudOutline(c, 150, 150, 1.0); }, null, 6]);
+    E.push([function (c) { cloud(c, 480, 250, 0.75); }, '#ffffff', 0]);
+    E.push([function (c) { cloudOutline(c, 480, 250, 0.75); }, null, 6]);
+    E.push([function (c) { c.rect(0, 470, 1000, 530); }, function (c) { return vgrad(c, 470, 1000, [0, '#2a96e0', 1, '#0f5aa6']); }]);
+    E.push([function (c) { c.moveTo(0, 470); c.lineTo(1000, 470); }, null, 6]);
+    /* 波 */
+    E.push([function (c) {
+      for (var j = 0; j < 4; j++) for (var i = 0; i < 6; i++) {
+        var x = i * 190 + (j % 2) * 95 - 40, y = 560 + j * 120;
+        c.moveTo(x, y); c.quadraticCurveTo(x + 45, y - 34, x + 90, y); c.quadraticCurveTo(x + 45, y - 14, x, y);
+      }
+    }, '#8fd6ff', 0]);
+    /* ヨット */
+    E.push([function (c) { poly(c, [760, 455, 905, 455, 880, 488, 785, 488]); }, '#d9452b', 6]);
+    E.push([function (c) { poly(c, [830, 300, 830, 448, 900, 448]); }, '#ffffff', 6]);
+    E.push([function (c) { poly(c, [820, 320, 820, 448, 770, 448]); }, '#ff7a3d', 6]);
+    /* しお（くじらの潮） */
+    E.push([function (c) {
+      c.moveTo(395, 520); c.bezierCurveTo(370, 430, 300, 400, 270, 430); c.bezierCurveTo(320, 420, 360, 470, 385, 530);
+      c.moveTo(405, 520); c.bezierCurveTo(430, 430, 500, 400, 530, 430); c.bezierCurveTo(480, 420, 440, 470, 415, 530);
+      circ(c, 262, 440, 16); circ(c, 540, 440, 16); circ(c, 300, 470, 11); circ(c, 505, 470, 11);
+    }, '#c9f0ff', 6]);
+    /* くじら */
+    var whale = function (c) {
+      c.moveTo(150, 720);
+      c.bezierCurveTo(160, 580, 330, 520, 470, 540);
+      c.bezierCurveTo(640, 560, 720, 640, 760, 700);
+      c.bezierCurveTo(800, 690, 850, 620, 905, 600);
+      c.bezierCurveTo(890, 660, 880, 690, 915, 760);
+      c.bezierCurveTo(860, 750, 820, 740, 775, 760);
+      c.bezierCurveTo(700, 850, 500, 880, 330, 860);
+      c.bezierCurveTo(220, 845, 150, 800, 150, 720);
+      c.closePath();
+    };
+    E.push([whale, '#3c6dc4', 7]);
+    E.push([function (c) {
+      c.moveTo(175, 770); c.bezierCurveTo(260, 850, 520, 870, 690, 800); c.bezierCurveTo(560, 820, 330, 815, 175, 770); c.closePath();
+    }, '#d8ecfb', 5]);
+    E.push([function (c) { for (var i = 0; i < 4; i++) { c.moveTo(250 + i * 90, 805 + i * 6); c.lineTo(300 + i * 90, 815 + i * 6); } }, null, 4]);
+    E.push([function (c) { poly(c, [420, 790, 520, 800, 470, 870]); }, '#2f5aa8', 6]);
+    E.push([function (c) { circ(c, 260, 690, 20); }, '#ffffff', 5]);
+    E.push([function (c) { circ(c, 265, 693, 10); }, '#111', 0, true]);
+    E.push([function (c) { c.moveTo(175, 745); c.quadraticCurveTo(220, 770, 270, 752); }, null, 6]);
+    E.push([function (c) { circ(c, 225, 730, 14); }, '#ff9fb4', 0]);
+    return E;
+  });
+
+  /* 2. ひまわり畑 */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 600); }, function (c) { return vgrad(c, 0, 600, [0, '#4fb0f0', 1, '#d6f0ff']); }]);
+    E.push([function (c) { cloud(c, 620, 120, 0.9); }, '#ffffff', 0]);
+    E.push([function (c) { cloudOutline(c, 620, 120, 0.9); }, null, 6]);
+    E.push([function (c) { cloud(c, 120, 230, 0.6); }, '#ffffff', 0]);
+    E.push([function (c) { cloudOutline(c, 120, 230, 0.6); }, null, 5]);
+    E.push([function (c) { c.moveTo(0, 520); c.quadraticCurveTo(250, 400, 520, 500); c.quadraticCurveTo(780, 420, 1000, 490); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#7fc15a', 6]);
+    E.push([function (c) { c.moveTo(0, 640); c.quadraticCurveTo(300, 560, 600, 630); c.quadraticCurveTo(820, 680, 1000, 610); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#4f9e36', 6]);
+    var flowers = [[150, 560, 70], [420, 520, 92], [720, 560, 78], [880, 700, 110], [280, 760, 120], [600, 800, 130]];
+    for (var i = 0; i < flowers.length; i++) (function (f) {
+      var x = f[0], y = f[1], r = f[2];
+      E.push([function (c) { c.rect(x - r * 0.08, y, r * 0.16, 1000 - y); }, '#2f8a2a', 5]);
+      E.push([function (c) { ell(c, x + r * 0.45, y + r * 1.5, r * 0.45, r * 0.2, -0.5); ell(c, x - r * 0.45, y + r * 2.1, r * 0.45, r * 0.2, 0.5); }, '#3fa236', 5]);
+      E.push([function (c) { for (var k = 0; k < 12; k++) { var a = k / 12 * U.TAU; ell(c, x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.42, r * 0.18, a); } }, '#ffd21a', 5]);
+      E.push([function (c) { circ(c, x, y, r * 0.42); }, '#8a521d', 6]);
+      E.push([function (c) { for (var k = 0; k < 7; k++) { var a = k / 7 * U.TAU; circ(c, x + Math.cos(a) * r * 0.22, y + Math.sin(a) * r * 0.22, r * 0.05); } }, '#4a2a10', 0, true]);
+    })(flowers[i]);
+    return E;
+  });
+
+  /* 3. ききゅう */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 1000); }, function (c) { return vgrad(c, 0, 800, [0, '#6ec3f2', 0.7, '#cfeefd', 1, '#fff2cf']); }]);
+    E.push([function (c) { c.moveTo(0, 760); c.lineTo(170, 560); c.lineTo(300, 680); c.lineTo(470, 500); c.lineTo(650, 700); c.lineTo(800, 580); c.lineTo(1000, 720); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#8a8fd6', 6]);
+    E.push([function (c) { poly(c, [470, 500, 520, 560, 490, 550, 455, 575, 430, 545]); poly(c, [170, 560, 205, 600, 175, 595, 145, 615]); }, '#ffffff', 5]);
+    E.push([function (c) { c.moveTo(0, 820); c.quadraticCurveTo(300, 720, 600, 820); c.quadraticCurveTo(800, 880, 1000, 800); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#5fb14d', 6]);
+    var bl = [[300, 330, 150, ['#ff4a3d', '#ffd31f']], [700, 230, 115, ['#2f7fe0', '#ffffff']], [760, 560, 80, ['#ff7ab8', '#ffe66a']]];
+    for (var i = 0; i < bl.length; i++) (function (b) {
+      var x = b[0], y = b[1], r = b[2];
+      var env = function (c) { c.moveTo(x - r * 0.42, y + r * 1.05); c.bezierCurveTo(x - r * 1.35, y + r * 0.3, x - r * 1.1, y - r * 1.05, x, y - r * 1.02); c.bezierCurveTo(x + r * 1.1, y - r * 1.05, x + r * 1.35, y + r * 0.3, x + r * 0.42, y + r * 1.05); c.closePath(); };
+      E.push([env, b[3][0], 0]);
+      /* しま */
+      E.push([function (c) {
+        for (var k = -2; k <= 2; k += 2) {
+          var w = r * 0.22, xx = x + k * r * 0.33;
+          c.moveTo(xx - w * 0.6, y + r * 1.0); c.bezierCurveTo(xx - w * 1.8, y + r * 0.2, xx - w * 1.4, y - r * 0.8, xx, y - r * 1.02);
+          c.bezierCurveTo(xx + w * 1.4, y - r * 0.8, xx + w * 1.8, y + r * 0.2, xx + w * 0.6, y + r * 1.0); c.closePath();
+        }
+      }, b[3][1], 0]);
+      E.push([env, null, 7]);
+      E.push([function (c) { c.moveTo(x - r * 0.4, y + r * 1.05); c.lineTo(x - r * 0.18, y + r * 1.45); c.moveTo(x + r * 0.4, y + r * 1.05); c.lineTo(x + r * 0.18, y + r * 1.45); }, null, 4]);
+      E.push([function (c) { c.rect(x - r * 0.2, y + r * 1.45, r * 0.4, r * 0.3); }, '#b06a2a', 5]);
+    })(bl[i]);
+    E.push([function (c) { var bs = [[520, 150], [570, 185], [130, 640]]; for (var i = 0; i < bs.length; i++) { var x = bs[i][0], y = bs[i][1]; c.moveTo(x - 22, y - 10); c.quadraticCurveTo(x - 10, y - 14, x, y); c.quadraticCurveTo(x + 10, y - 14, x + 22, y - 10); } }, null, 5]);
+    return E;
+  });
+
+  /* 4. にじの丘 */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 1000); }, function (c) { return vgrad(c, 0, 700, [0, '#62bdf2', 1, '#e4f6ff']); }]);
+    var rb = ['#ff4b3e', '#ff9a26', '#ffe02a', '#57c24a', '#2f9be8', '#3c5bd6', '#9a5bd8'];
+    for (var i = 0; i < rb.length; i++) (function (k) {
+      E.push([function (c) { var r0 = 470 - k * 38, r1 = r0 - 38; c.moveTo(500 - r0, 720); c.arc(500, 720, r0, Math.PI, 0); c.lineTo(500 + r1, 720); c.arc(500, 720, r1, 0, Math.PI, true); c.closePath(); }, rb[k], 0]);
+    })(i);
+    E.push([function (c) { c.moveTo(30, 720); c.arc(500, 720, 470, Math.PI, 0); c.moveTo(234, 720); c.arc(500, 720, 204, Math.PI, 0); }, null, 6]);
+    E.push([function (c) { circ(c, 120, 120, 70); }, '#ffd02a', 6]);
+    E.push([function (c) { cloud(c, 700, 140, 0.7); }, '#ffffff', 0]);
+    E.push([function (c) { cloudOutline(c, 700, 140, 0.7); }, null, 5]);
+    E.push([function (c) { c.moveTo(0, 690); c.quadraticCurveTo(260, 560, 520, 690); c.lineTo(520, 1000); c.lineTo(0, 1000); c.closePath(); }, '#6cc04e', 6]);
+    E.push([function (c) { c.moveTo(380, 720); c.quadraticCurveTo(700, 560, 1000, 680); c.lineTo(1000, 1000); c.lineTo(380, 1000); c.closePath(); }, '#55ad3c', 6]);
+    E.push([function (c) { c.moveTo(0, 860); c.quadraticCurveTo(500, 760, 1000, 870); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#7bd05a', 6]);
+    /* いえ */
+    E.push([function (c) { c.rect(600, 640, 170, 140); }, '#fff3d8', 6]);
+    E.push([function (c) { poly(c, [580, 650, 685, 560, 790, 650]); }, '#e53d36', 6]);
+    E.push([function (c) { c.rect(625, 690, 46, 46); }, '#7fd0ff', 5]);
+    E.push([function (c) { c.rect(700, 700, 46, 80); }, '#b0662a', 5]);
+    /* 木 */
+    E.push([function (c) { c.rect(205, 700, 30, 110); }, '#8a5a2b', 5]);
+    E.push([function (c) { circ(c, 220, 660, 75); }, '#3f9a35', 6]);
+    E.push([function (c) { circ(c, 195, 640, 10); circ(c, 245, 670, 10); circ(c, 215, 690, 10); }, '#ff5a5a', 0]);
+    /* 花 */
+    E.push([function (c) { var fs = [[90, 900], [330, 880], [470, 930], [860, 905], [950, 950], [150, 960]]; for (var i = 0; i < fs.length; i++) for (var k = 0; k < 5; k++) { var a = k / 5 * U.TAU; circ(c, fs[i][0] + Math.cos(a) * 16, fs[i][1] + Math.sin(a) * 16, 12); } }, '#ff7fb6', 4]);
+    E.push([function (c) { var fs = [[90, 900], [330, 880], [470, 930], [860, 905], [950, 950], [150, 960]]; for (var i = 0; i < fs.length; i++) circ(c, fs[i][0], fs[i][1], 9); }, '#ffe02a', 0]);
+    return E;
+  });
+
+  /* 5. さかなの海 */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 1000); }, function (c) { return vgrad(c, 0, 1000, [0, '#47c7e6', 0.6, '#1b7fc4', 1, '#105c9e']); }]);
+    E.push([function (c) { poly(c, [150, 0, 260, 0, 420, 900, 330, 900]); poly(c, [560, 0, 640, 0, 760, 850, 690, 850]); }, 'rgba(255,255,255,0.25)', 0]);
+    E.push([function (c) { c.moveTo(0, 860); c.quadraticCurveTo(300, 800, 560, 870); c.quadraticCurveTo(800, 930, 1000, 850); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#f4d891', 6]);
+    E.push([function (c) {
+      var sw = [[80, 880, 300], [140, 900, 220], [880, 870, 330], [930, 880, 230]];
+      for (var i = 0; i < sw.length; i++) { var x = sw[i][0], y = sw[i][1], h = sw[i][2]; c.moveTo(x - 14, y); c.bezierCurveTo(x - 60, y - h * 0.3, x + 40, y - h * 0.6, x - 10, y - h); c.bezierCurveTo(x + 50, y - h * 0.62, x - 30, y - h * 0.3, x + 14, y); c.closePath(); }
+    }, '#2fae5e', 5]);
+    var fish = [[330, 300, 120, '#ff8a1e', true], [690, 480, 95, '#ffd436', false], [380, 640, 105, '#ff6fae', false], [780, 230, 70, '#ff8a1e', true]];
+    for (var i = 0; i < fish.length; i++) (function (f) {
+      var x = f[0], y = f[1], s = f[2], dir = (i % 2 ? -1 : 1);
+      var body = function (c) { c.moveTo(x + dir * s, y); c.bezierCurveTo(x + dir * s * 0.6, y - s * 0.7, x - dir * s * 0.6, y - s * 0.6, x - dir * s * 0.75, y); c.bezierCurveTo(x - dir * s * 0.6, y + s * 0.6, x + dir * s * 0.6, y + s * 0.7, x + dir * s, y); c.closePath(); };
+      E.push([function (c) { poly(c, [x - dir * s * 0.7, y, x - dir * s * 1.35, y - s * 0.5, x - dir * s * 1.25, y, x - dir * s * 1.35, y + s * 0.5]); }, f[3], 6]);
+      E.push([body, f[3], 0]);
+      if (f[4]) E.push([function (c) { c.rect(x - s * 0.12, y - s * 0.7, s * 0.24, s * 1.4); c.rect(x - dir * s * 0.5 - s * 0.08, y - s * 0.6, s * 0.16, s * 1.2); }, '#ffffff', 0]);
+      E.push([body, null, 6]);
+      E.push([function (c) { circ(c, x + dir * s * 0.55, y - s * 0.12, s * 0.12); }, '#ffffff', 4]);
+      E.push([function (c) { circ(c, x + dir * s * 0.57, y - s * 0.12, s * 0.06); }, '#000', 0, true]);
+    })(fish[i]);
+    E.push([function (c) { var bb = [[560, 300, 18], [585, 230, 12], [570, 170, 9], [180, 520, 15], [200, 460, 10], [860, 650, 16], [880, 590, 11]]; for (var i = 0; i < bb.length; i++) circ(c, bb[i][0], bb[i][1], bb[i][2]); }, '#d8f6ff', 4]);
+    return E;
+  });
+
+  /* 6. よぞら */
+  DESIGNS.push(function () {
+    var E = [];
+    E.push([function (c) { c.rect(0, 0, 1000, 1000); }, function (c) { return vgrad(c, 0, 800, [0, '#1a2d78', 1, '#4b6fc6']); }]);
+    E.push([function (c) { circ(c, 720, 220, 130); }, '#fff0a8', 7]);
+    E.push([function (c) { circ(c, 680, 190, 22); circ(c, 760, 260, 16); circ(c, 700, 290, 12); }, '#f0d886', 0]);
+    var st = [[120, 120, 34], [300, 240, 26], [470, 110, 30], [220, 420, 22], [920, 120, 24], [420, 380, 18], [900, 420, 26], [80, 330, 16]];
+    E.push([function (c) { for (var i = 0; i < st.length; i++) star(c, st[i][0], st[i][1], st[i][2], i * 0.3); }, '#ffe14a', 5]);
+    /* ながれぼし */
+    E.push([function (c) { c.moveTo(560, 470); c.lineTo(400, 560); c.lineTo(410, 575); c.closePath(); }, '#fff6c0', 0]);
+    E.push([function (c) { star(c, 570, 462, 24, 0.4); }, '#ffe14a', 5]);
+    E.push([function (c) { c.moveTo(0, 700); c.quadraticCurveTo(300, 590, 620, 700); c.quadraticCurveTo(820, 760, 1000, 690); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#2b6d4f', 6]);
+    E.push([function (c) { c.moveTo(0, 830); c.quadraticCurveTo(500, 740, 1000, 840); c.lineTo(1000, 1000); c.lineTo(0, 1000); c.closePath(); }, '#3d8a5c', 6]);
+    E.push([function (c) { c.rect(180, 610, 150, 120); }, '#f6e3c0', 6]);
+    E.push([function (c) { poly(c, [160, 620, 255, 535, 350, 620]); }, '#c9473a', 6]);
+    E.push([function (c) { c.rect(205, 645, 44, 44); c.rect(270, 645, 40, 44); }, '#ffc93a', 5]);
+    E.push([function (c) { c.rect(760, 660, 26, 120); }, '#6b4426', 5]);
+    E.push([function (c) { poly(c, [773, 520, 840, 640, 800, 630, 855, 720, 691, 720, 746, 630, 706, 640]); }, '#2f8a4a', 6]);
+    return E;
+  });
+
+  /* ---------- 色分解と刷りの段階 ---------- */
+  function drawDesign(els, w, h, mode) {
+    var c = U.canvas(w, h), x = c.getContext('2d', { willReadFrequently: true });
+    if (mode === 'fill') { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
+    x.scale(w / 1000, h / 1000);
+    paint(x, els, mode);
+    return x.getImageData(0, 0, w, h).data;
+  }
+  /* 色の面 → C,M,Y と線 → K（0..1 の濃さ）。暗い色は少し墨にまわす */
+  function separate(els, w, h) {
+    var f = drawDesign(els, w, h, 'fill'), l = drawDesign(els, w, h, 'line');
+    var n = w * h, S = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (var i = 0; i < n; i++) {
+      var j = i * 4;
+      var c = 1 - f[j] / 255, m = 1 - f[j + 1] / 255, y = 1 - f[j + 2] / 255;
+      var kx = Math.max(0, Math.min(c, m, y) - 0.55) * 1.6;
+      c -= kx * 0.35; m -= kx * 0.35; y -= kx * 0.35;
+      /* 網点の太り（ドットゲイン）の分だけ中間を軽く */
+      c = Math.pow(U.sat(c), 1.25); m = Math.pow(U.sat(m), 1.4); y = Math.pow(U.sat(y), 1.1);
+      var la = l[j + 3] / 255;
+      S[0][i] = 1 - (1 - la) * (1 - U.sat(kx)); S[1][i] = c; S[2][i] = m; S[3][i] = y;
+    }
+    return S;
+  }
+  /* 段階 s（0..4）の絵：紙 × 刷ったインキの透過 */
+  function compose(S, w, h, stage) {
+    var c = U.canvas(w, h), x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data, n = w * h;
+    for (var i = 0; i < n; i++) {
+      var r = PAPER[0], gg = PAPER[1], b = PAPER[2];
+      for (var k = 0; k < stage; k++) {
+        var a = S[k][i]; if (a <= 0) continue;
+        var T = INK[k];
+        r *= 1 - a * (1 - T[0]); gg *= 1 - a * (1 - T[1]); b *= 1 - a * (1 - T[2]);
+      }
+      var j = i * 4; d[j] = r * 255; d[j + 1] = gg * 255; d[j + 2] = b * 255; d[j + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  /* 1色だけの層（白地に、そのインキの透過）。multiply で重ねる */
+  function layer(S, w, h, k) {
+    var c = U.canvas(w, h), x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data, n = w * h, T = INK[k];
+    for (var i = 0; i < n; i++) {
+      var a = S[k][i], j = i * 4;
+      d[j] = (1 - a * (1 - T[0])) * 255; d[j + 1] = (1 - a * (1 - T[1])) * 255; d[j + 2] = (1 - a * (1 - T[2])) * 255; d[j + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  /* 流れる向き（横）にぼかす（ページはつながっているので、はしは反対側へまわす） */
+  function blurX(src, rad) {
+    var w = src.width, h = src.height, x = src.getContext('2d', { willReadFrequently: true }), s = x.getImageData(0, 0, w, h).data;
+    var c = U.canvas(w, h), cx = c.getContext('2d'), im = cx.createImageData(w, h), d = im.data;
+    var n = rad * 2 + 1;
+    for (var y = 0; y < h; y++) {
+      var row = y * w * 4, sr = 0, sg = 0, sb = 0, i;
+      for (i = -rad; i <= rad; i++) { var j = row + U.wrap(i, w) * 4; sr += s[j]; sg += s[j + 1]; sb += s[j + 2]; }
+      for (var xx = 0; xx < w; xx++) {
+        var o = row + xx * 4; d[o] = sr / n; d[o + 1] = sg / n; d[o + 2] = sb / n; d[o + 3] = 255;
+        var ja = row + U.wrap(xx + rad + 1, w) * 4, jb = row + U.wrap(xx - rad, w) * 4;
+        sr += s[ja] - s[jb]; sg += s[ja + 1] - s[jb + 1]; sb += s[ja + 2] - s[jb + 2];
+      }
+    }
+    cx.putImageData(im, 0, 0);
+    return c;
+  }
+
+  A.BLUR = [0, 4, 12, 34, 90];   /* ぼかしの段階（テクスチャの画素） */
+  /* 絵柄 i の一式を作る */
+  A.make = function (i) {
+    var els = DESIGNS[i % DESIGNS.length]();
+    var S = separate(els, TW, TH), set = { id: i, stage: [], blur: [], layer: [] };
+    for (var s = 0; s <= 4; s++) set.stage.push(compose(S, TW, TH, s));
+    for (var k = 0; k < 4; k++) set.layer.push(layer(S, TW, TH, k));
+    for (s = 1; s <= 4; s++) {
+      set.blur[s] = [set.stage[s]];
+      for (var b = 1; b < A.BLUR.length; b++) set.blur[s].push(blurX(set.stage[s], A.BLUR[b]));
+    }
+    /* 近くで見る用の大きい絵（できあがり） */
+    var S2 = separate(els, TW * 2, TH * 2);
+    set.hi = compose(S2, TW * 2, TH * 2, 4);
+    set.cache = {}; set.cacheN = 0;
+    return set;
+  };
+
+  /* インキの濃さ v=[k,c,m,y] のページの絵（段階どおりならできあいを、そうでなければ合成してためておく） */
+  var stdKey = ['0000', '1000', '1100', '1110', '1111'];
+  A.page = function (set, v, blurLevel) {
+    var q0 = Math.round(v[0] * 8), q1 = Math.round(v[1] * 8), q2 = Math.round(v[2] * 8), q3 = Math.round(v[3] * 8);
+    var bin = (q0 === 8 ? '1' : q0 === 0 ? '0' : 'x') + (q1 === 8 ? '1' : q1 === 0 ? '0' : 'x') + (q2 === 8 ? '1' : q2 === 0 ? '0' : 'x') + (q3 === 8 ? '1' : q3 === 0 ? '0' : 'x');
+    var st = stdKey.indexOf(bin);
+    if (st === 0) return set.stage[0];
+    if (st > 0) return blurLevel ? set.blur[st][blurLevel] : set.stage[st];
+    var key = q0 + '' + q1 + q2 + q3, c = set.cache[key];
+    if (c) return c;
+    if (set.cacheN > 40) { set.cache = {}; set.cacheN = 0; }
+    c = U.canvas(TW, TH); var x = c.getContext('2d');
+    x.drawImage(set.stage[0], 0, 0);
+    x.globalCompositeOperation = 'multiply';
+    var qs = [q0, q1, q2, q3];
+    for (var k = 0; k < 4; k++) if (qs[k] > 0) { x.globalAlpha = qs[k] / 8; x.drawImage(set.layer[k], 0, 0); }
+    set.cache[key] = c; set.cacheN++;
+    return c;
+  };
+})(window);
