@@ -56,12 +56,17 @@
   };
 
   /* ---------- 描く ---------- */
-  UI.draw = function (ctx, dt) {
-    var G = MR.game, tr = G.tr;
+  /* 時間を進める（ゲームの時間で） */
+  UI.tick = function (dt) {
     T += dt;
     for (var k in shakes) shakes[k] = Math.max(0, shakes[k] - dt);
     for (k in bumps) bumps[k] = Math.max(0, bumps[k] - dt);
     book.k = U.approach(book.k, book.open ? 1 : 0, 10, dt);
+    if (pops.length) { pops[0].t += dt; for (var i = 1; i < pops.length; i++) if (pops[i].t < 0) pops[i].t = Math.min(0, pops[i].t + dt); if (pops[0].t > 2.2) pops.shift(); }
+    for (i = fans.length - 1; i >= 0; i--) { fans[i].t += dt; if (fans[i].t > 0.6) fans.splice(i, 1); }
+  };
+  UI.draw = function (ctx) {
+    var G = MR.game, tr = G.tr;
     var playing = G.phase === 'play';
     ctx.save();
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -75,10 +80,10 @@
     button(ctx, 'horn', '#f2b82a', true, iconHorn, 0, 0, 0);
     if (G.canBack()) button(ctx, 'back', '#8a62d6', true, iconBack, 0, 0, 0);
     if (playing && G.fault && G.fault !== 'heat') drawKnob(ctx, G, tr);
-    drawFans(ctx, dt);
+    drawFans(ctx);
     drawHint(ctx, G, tr);
     drawBookBtn(ctx, G);
-    drawPops(ctx, dt);
+    drawPops(ctx);
     if (book.k > 0.01) drawBook(ctx, G);
     ctx.restore();
   };
@@ -270,7 +275,7 @@
   function drawMeter(ctx, G, tr) {
     var e = G.e, show = (G.phase === 'play' || G.phase === 'end') && e > -260 && e < 62 && (G.stK !== G.k0 || G.D > 400);
     if (!show) return;
-    var x0 = V.W * 0.5 - 40 * u, x1 = V.W - 110 * u, y = 46 * u;
+    var x0 = Math.max(V.W * 0.45, B.strip.x0 + 8 * SLOT * u + 36 * u), x1 = V.W - 110 * u, y = 46 * u;
     if (x1 - x0 < 260 * u) { x0 = x1 - 260 * u; }
     var m0 = mapE(-260), m1 = mapE(62);
     function X(ev) { return x0 + (mapE(ev) - m0) / (m1 - m0) * (x1 - x0); }
@@ -340,10 +345,9 @@
   }
 
   /* あおいだ手の動き（うちわ） */
-  function drawFans(ctx, dt) {
+  function drawFans(ctx) {
     for (var i = fans.length - 1; i >= 0; i--) {
-      var f = fans[i]; f.t += dt;
-      if (f.t > 0.6) { fans.splice(i, 1); continue; }
+      var f = fans[i];
       var a = Math.sin(f.t / 0.6 * Math.PI * 2) * 0.6, s = 34 * u;
       ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(a); ctx.globalAlpha = 1 - f.t / 0.6;
       ctx.fillStyle = '#ff8fb0'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, s, -Math.PI * 0.8, -Math.PI * 0.2); ctx.closePath(); ctx.fill();
@@ -413,17 +417,15 @@
       ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.22, y + Math.sin(a) * r * 1.22, r * 0.07, 0, U.TAU); ctx.fill();
     }
   }
-  function drawPops(ctx, dt) {
+  function drawPops(ctx) {
     if (!pops.length) return;
     var p = pops[0];
-    p.t += dt;
-    for (var i = 1; i < pops.length; i++) if (pops[i].t < 0) pops[i].t = Math.min(0, pops[i].t + dt);
     if (p.t < 0) return;
     var cx = V.W / 2, cy = 150 * u, b = B.book, x, y, s;
     if (p.t < 0.35) { var k = U.easeOut(p.t / 0.35); x = cx; y = cy; s = 1.25 * k; }
     else if (p.t < 1.6) { x = cx; y = cy; s = 1 + 0.06 * Math.sin(p.t * 8); }
     else if (p.t < 2.2) { var k2 = U.easeInOut((p.t - 1.6) / 0.6); x = U.lerp(cx, b.x, k2); y = U.lerp(cy, b.y, k2); s = U.lerp(1, 0.4, k2); }
-    else { pops.shift(); return; }
+    else return;
     if (p.first && p.t < 1.6) {
       for (var j = 0; j < 10; j++) { var a = j / 10 * U.TAU + T, rr2 = 70 * u * (1 + 0.2 * Math.sin(T * 6 + j)); star(ctx, x + Math.cos(a) * rr2, y + Math.sin(a) * rr2, 7 * u, '#fff3a0'); }
     }

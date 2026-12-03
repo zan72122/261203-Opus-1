@@ -20,6 +20,7 @@
     SEA.update(dt);
     CITY.update(dt);
     FX.update(dt);
+    UI.tick(dt);
   }
   /* 確認用：?skip=秒 で、その時間まで先に進めておく */
   var skip = parseFloat(MR.param('skip', '0')) || 0;
@@ -147,7 +148,6 @@
     ctx.strokeStyle = 'rgba(255,255,255,' + a.toFixed(3) + ')'; ctx.lineWidth = lw;
     ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.stroke();
   }
-  var uiDt = 0;
   function drawUI() {
     var i;
     for (i = 0; i < G.rings.length; i++) {
@@ -155,7 +155,7 @@
       ring(q.x, q.y, 14 + 46 * U.easeOut(k), 0.42 * (1 - k), 2.5);
     }
     if (G.flash > 0.01) { ctx.fillStyle = 'rgba(255,250,220,' + (0.08 * G.flash).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
-    UI.draw(ctx, uiDt);
+    UI.draw(ctx);
     if (G.fade > 0.003) { ctx.fillStyle = 'rgba(214,230,244,' + U.smooth(G.fade).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
   }
 
@@ -239,7 +239,6 @@
     if (!last) last = now;
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) { V.resize(); UI.layout(); } }
-    uiDt = dt * (speed > 0 ? 1 : 0);
     var t0 = g.performance.now();
     var steps = speed > 1 ? Math.round(speed) : speed > 0 ? 1 : 0;
     for (var s = 0; s < steps; s++) { if (autotap) autoTap(dt); step(dt); }

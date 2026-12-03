@@ -95,7 +95,7 @@
     G.D = 0; G.S = 0; G.u = 0; G.L = 0;
     G.doorT = 1; G.gate = 1; G.bounceT = 0;
     G.pow = 0; G.powT = 0; G.brk = 0; G.brkHold = 0; G.backing = 0; G.backLeft = 0;
-    G.fault = null; G.ft = 0; G.knob = 0; G.knobAnim = 0; G.knobSpring = 0; G.goExtra = 0;
+    G.fault = null; G.ft = 0; G.knob = 0; G.knobAnim = 0; G.knobSpring = 0; G.goExtra = 0; G.knobDone = 0; G.answerT = 0; G.closeSnd = 0;
     G.heat = 0; G.over = 0; G.lean = 0; G.dragT = 0; G.drag = 0; G.curve = 0; G.vlim = 26; G.curveAhead = 0;
     G.auto = true; G.manual = false; G.idle = 0;
     G.autoClose = -1; G.autoGo = -1;
@@ -324,9 +324,10 @@
     }
     if (!G.auto && G.idle > 25 && !G.fault && Math.abs(tr.v) < 0.05 && !G.tail) {
       /* しばらくさわらなければ、また自動で */
-      G.auto = true;
+      G.auto = true; G.pow = 0; G.brk = 0;
+      if (Math.abs(G.e) > 8 && G.doorT < 0.5) G.autoGo = 0;
     }
-    if (G.fault && G.idle > 20) autoRepair();
+    if (G.fault && G.ft > 18 && G.idle > 12) autoRepair();
     if (!G.auto) return;
     var atSt = Math.abs(G.e) < 6 && Math.abs(tr.v) < 0.05;
     if (atSt && G.doorT > 0.5 && G.autoClose < 0 && !G.tail && !G.fault) {
@@ -343,7 +344,7 @@
   function startClose(auto) {
     if (G.autoClose >= 0) return;
     AU().chime(); AU().melody();
-    setTimeout(function () { AU().doorClose(); }, 1300);
+    G.closeSnd = 1.3;
     G.autoClose = 0;
     for (var i = 0; i < G.people.length; i++) if (G.people[i].state === 'wait') { G.people[i].delay = Math.min(G.people[i].delay, G.t); G.people[i].sp = 1.6; }
   }
@@ -373,7 +374,7 @@
     var a = 0;
     if (G.autoGo >= 0) G.autoGo += dt;
     if (G.fault) {
-      a = v > 0 ? -(G.fault === 'heat' ? 1.0 : G.fault === 'estop' ? 1.8 : 3) : 0;
+      a = v > 0 ? -(G.fault === 'heat' ? 1.6 : 3) : 0;
     } else if (G.backLeft > 0 || G.held.back !== undefined) {
       /* バック：ゆっくり */
       var vt = -1.3;
@@ -400,7 +401,7 @@
       G.drag = 1;
       if (v > G.vlim + 0.3) a = Math.min(a, -1.1); else a = Math.min(a, 0);
       G.dragT += dt; if (G.dragT > 2) G.stamp('long');
-      if (n >= 6 && G.pow >= 3 && !G.fault && !G.auto) G.heat += dt * 0.1 * (G.pow - 2) * (n - 4.6);
+      if (n >= 6 && G.pow >= 3 && !G.fault && !G.auto) G.heat += dt * 0.045 * (G.pow - 2) * (n - 4.6);
     }
     if (!G.drag || G.pow < 3 || G.auto) G.heat = Math.max(0, G.heat - dt * (G.fault === 'heat' ? 0.03 : 0.06));
     if (G.heat >= 1 && !G.fault) overheat();
@@ -682,9 +683,9 @@
   function someoneAtDoor() {
     for (var i = 0; i < G.people.length; i++) {
       var p = G.people[i];
-      if (p.state !== 'wait' || p.a < 0.3 || G.t < p.delay) continue;
+      if (p.state !== 'wait' || p.a < 0.3 || G.t < p.delay - 0.4) continue;
       var dx = p.tx - p.x, dz = p.tz - p.z;
-      if (Math.sqrt(dx * dx + dz * dz) < 2.6) return p;
+      if (Math.sqrt(dx * dx + dz * dz) < 4.5) return p;
     }
     return null;
   }
@@ -746,7 +747,7 @@
   function look(dt) {
     var tr = G.tr;
     var sgn = curveSign(tr.s - tr.len * 0.5);
-    tr.roll = G.lean * 0.075 * sgn;
+    tr.roll = G.lean * 0.1 * sgn;
     tr.wob = Math.max(0, tr.wob - dt * 0.035);
     tr.lurch = Math.max(0, tr.lurch - dt * 0.9);
     tr.beacon = G.fault === 'safety' || G.fault === 'estop' ? 1 : Math.max(0, tr.beacon - dt * 1.5);
@@ -884,7 +885,7 @@
     if (Math.abs(tr.v) > 0.05) { deny(); return; }
     if (G.fault === 'safety' && (tr.doorOff || tr.doors > 0.04 || G.doorT > 0.5)) { G.knobSpring = 1; AU().poyon(); if (MR.ui) MR.ui.shake('door'); return; }
     G.knob++; G.knobAnim = 1; AU().knob(G.knob);
-    if (G.knob >= 3) setTimeout(function () { if (G.fault && G.knob >= 3) clearFault(); }, 250);
+    if (G.knob >= 3) G.knobDone = 0.3;
   }
 
   function hornTap() {
@@ -907,7 +908,7 @@
   function melodyDone() {
     G.stamp('melody');
     var sea = G.u > SEA0 && G.u < SEA1;
-    setTimeout(function () { AU().answer(sea); }, 700);
+    G.answerT = 0.7; G.answerSea = sea;
     if (sea) { for (var i = 0; i < MR.sea.gulls.length; i++) MR.sea.gulls[i].sp *= 1.6; }
     sparkleTrain(8);
   }
@@ -1022,8 +1023,11 @@
   /* 毎フレームの小さな更新（main から） */
   G.post = function (dt) {
     G.tailUpd(dt);
+    if (G.answerT > 0) { G.answerT -= dt; if (G.answerT <= 0) { AU().answer(G.answerSea); if (!G.answerSea && Math.abs(G.gap) < 500) G.op.glow = 1; } }
+    if (G.closeSnd > 0) { G.closeSnd -= dt; if (G.closeSnd <= 0) AU().doorClose(); }
     if (G.fault) G.ft += dt;
     G.knobAnim = Math.max(0, G.knobAnim - dt * 3);
+    if (G.knobDone > 0) { G.knobDone -= dt; if (G.knobDone <= 0 && G.fault && G.knob >= 3) clearFault(); }
     G.knobSpring = Math.max(0, G.knobSpring - dt * 2);
   };
 
