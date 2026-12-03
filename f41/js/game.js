@@ -27,7 +27,7 @@
   G.emit = function (n, a, b, c) { var l = subs[n]; if (l) for (var i = 0; i < l.length; i++) l[i](a, b, c); };
 
   function newRide() {
-    return { moveT: 0, partyT: 0, lost: 0, sudden: false, broke: false, revT: 0, maxNotch: 0, start: '', syncT: 0, offT: 0 };
+    return { moveT: 0, partyT: 0, lost: 0, sudden: false, broke: false, revT: 0, maxNotch: 0, start: '', syncT: 0, offT: 0, jumps: 0 };
   }
   G.init = function () {
     G.t = 0; G.rot = 0; G.w = 0; G.onT = -1; G.lit = 0; G.litFade = 0; G.litMul = 1; G.party = 0; G.dusk = 0.08; G.hint = 0;
@@ -241,7 +241,8 @@
     else if (G.dir < 0 || R.revT > R.moveT * 0.5) type = 'upside';
     else if (G.tempoMode === 3 || G.tempoMode === 4) type = 'sleep';
     else if (G.lightMode === 1) type = 'rainbow';
-    else if (R.partyT >= 6 && R.lost === 0 && !R.sudden && !R.broke && R.syncT > R.partyT * 0.7) type = 'great';
+    /* 大成功：手順どおりに出発するか、木馬を2回以上大ジャンプさせて、何も落とさず・急に止めず・音楽ぴったりで盛り上がった */
+    else if (R.partyT >= 6 && R.lost === 0 && !R.sudden && !R.broke && R.syncT > R.partyT * 0.7 && (R.start === 'perfect' || R.jumps >= 2)) type = 'great';
     else if (R.partyT >= 4) type = 'normal';
     else type = 'meh';
     setEnding(type);

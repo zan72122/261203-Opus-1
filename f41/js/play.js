@@ -534,7 +534,7 @@
     var bobbing = Math.abs(bobRate) > 0.5 && G.tempoMode !== 4;
     if (h.hop < 0.03) {
       if (bobbing && h.bob > 0.55) {
-        h.hopV = 3.4; sfx('jump', h.sx / V.W - 0.5); PL.find('jump', x, y);
+        h.hopV = 3.4; sfx('jump', h.sx / V.W - 0.5); PL.find('jump', x, y); G.ride.jumps++;
         G.burst(h.sx, h.sy - 0.4 * h.ss * h.s, 14);
       } else { h.hopV = 1.8; sfx('hop', h.bob); }
     }
@@ -658,7 +658,7 @@
       if (endFx.type === 'sleep') { bubT -= dt; if (bubT <= 0) { bubT = 0.7; sleepBubble(); } }
       if (endFx.type === 'upside') turnPings(dt);
     }
-    for (i = bubbles.length - 1; i >= 0; i--) { var b = bubbles[i]; b.t += dt; b.y -= 22 * LY.S * dt; b.x += Math.sin(b.t * 2 + b.ph) * 10 * LY.S * dt; if (b.t > b.life) bubbles.splice(i, 1); }
+    for (i = bubbles.length - 1; i >= 0; i--) { var b = bubbles[i]; b.t += dt; if (b.t < 0) continue; b.y -= 22 * LY.S * dt; b.x += Math.sin(b.t * 2 + b.ph) * 10 * LY.S * dt; if (b.t > b.life) bubbles.splice(i, 1); }
     for (i = trails.length - 1; i >= 0; i--) { trails[i].t += dt; if (trails[i].t > 1.4) trails.splice(i, 1); }
     for (i = flights.length - 1; i >= 0; i--) { var f = flights[i]; f.t += dt; if (f.t > 1.0 && !f.done) { f.done = true; medalPop[IDS[f.i]] = 1; sfx('found'); } if (f.t > 1.1) flights.splice(i, 1); }
     for (var kk in medalPop) { medalPop[kk] -= dt * 1.5; if (medalPop[kk] <= 0) delete medalPop[kk]; }
@@ -674,7 +674,8 @@
     var best = null;
     for (var tries = 0; tries < 6; tries++) { var h = C.horses[Math.floor(Math.random() * 15)]; if (h.lz > 1.5 && h.ss) { best = h; break; } }
     if (!best) return;
-    bubbles.push({ x: best.sx + (Math.random() - 0.5) * 20, y: best.sy - 0.55 * best.ss * best.s, r: (6 + Math.random() * 6) * LY.S, t: 0, life: 3, ph: Math.random() * 6 });
+    var bx = best.sx + (Math.random() - 0.5) * 20, by = best.sy - 0.55 * best.ss * best.s;
+    for (var q = 0; q < 3; q++) bubbles.push({ x: bx + q * 6 * LY.S, y: by - q * 16 * LY.S, r: (5 + q * 5 + Math.random() * 3) * LY.S, t: -q * 0.35, life: 3.2, ph: Math.random() * 6 });
   }
 
   /* ---------- 描く ---------- */
@@ -759,15 +760,16 @@
       for (i = 0; i < flies.length; i++) {
         var fl = flies[i]; fl.a += fl.sp * 0.016;
         cam.proj(Math.sin(fl.a) * fl.r, fl.y + 0.3 * Math.sin(t * 0.7 + fl.ph), Math.cos(fl.a) * fl.r, P);
-        var fa = U.sat(endFx.t / 2) * Math.pow(0.5 + 0.5 * Math.sin(t * 1.7 + fl.ph * 3), 3);
-        ctx.globalAlpha = fa; var fs = Math.max(5, 0.12 * P.s);
+        var fa = U.sat(endFx.t / 2) * (0.15 + 0.85 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.7 + fl.ph * 3), 2));
+        ctx.globalAlpha = fa; var fs = Math.max(8, 0.22 * P.s);
         ctx.drawImage(GL.bulbs[3], P.x - fs, P.y - fs, fs * 2, fs * 2);
       }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     /* おやすみのあわ */
     for (i = 0; i < bubbles.length; i++) {
-      var bu = bubbles[i], ba = Math.sin(Math.PI * bu.t / bu.life) * 0.6, br = bu.r * (0.6 + 0.4 * bu.t / bu.life);
+      var bu = bubbles[i]; if (bu.t < 0) continue;
+      var ba = Math.sin(Math.PI * bu.t / bu.life) * 0.75, br = bu.r * (0.6 + 0.4 * bu.t / bu.life);
       ctx.strokeStyle = 'rgba(220,230,255,' + ba.toFixed(3) + ')'; ctx.lineWidth = 2 * S;
       ctx.beginPath(); ctx.arc(bu.x, bu.y, br, 0, TAU); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,' + (ba * 0.8).toFixed(3) + ')';
