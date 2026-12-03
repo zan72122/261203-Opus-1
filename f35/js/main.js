@@ -471,6 +471,8 @@
   const skip = parseFloat(GC.param('skip', '0')) || 0;
   if (skip > 0) for (let s = 0; s < skip * 30; s++) { if (autotap) autoTap(1 / 30); G.update(1 / 30); }
 
+  /* 確認用：?pause=1 で時間を止める（外から GC.step で進める） */
+  const paused = GC.param('pause', '') === '1';
   let last = 0;
   GC.stats = { upd: 0, ren: 0, n: 0 };
   function frame(now) {
@@ -480,7 +482,7 @@
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) resize(); }
     const t0 = g.performance.now();
     const steps = speed > 1 ? Math.round(speed) : 1;
-    for (let s = 0; s < steps; s++) { if (autotap) autoTap(dt); G.update(dt); }
+    if (!paused) for (let s = 0; s < steps; s++) { if (autotap) autoTap(dt); G.update(dt); }
     const t1 = g.performance.now();
     render();
     const t2 = g.performance.now();

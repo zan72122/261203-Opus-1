@@ -314,7 +314,7 @@
   P.boxPos = boxPos;
 
   /* ---------- 中身がこぼれる・拾う ---------- */
-  const ISIZE = [0.62, 0.5, 0.66, 0.6];
+  const ISIZE = [0.95, 0.8, 1.0, 0.9];
   function spill(box, x, y, z) {
     box.open = true; box.left = 0;
     const n = 6 + Math.floor(rnd() * 3);
@@ -356,8 +356,8 @@
   function truckGot(t, box) {
     const n = t.boxes.length;
     if (n === 1) { P.stamp('truck1'); t.ret = 1.4; call('honk', 2); }          /* 空のトレーラーに積みもどす → 持って帰る */
-    else if (n === 2) { P.stamp('truck2'); call('honk', 1); }                  /* 2段 → ゆらゆら */
-    else { P.stamp('truck3'); call('pssh'); }                                  /* 3段 → タイヤがぺしゃんこ */
+    else if (n === 2) { P.stamp('truck2'); call('honk', 1); t.ret = 8; }     /* 2段 → ゆらゆら帰っていく */
+    else { P.stamp('truck3'); call('pssh'); t.ret = 0; }                       /* 3段 → タイヤがぺしゃんこで動けない */
     void box;
   }
 
@@ -400,10 +400,11 @@
 
   /* ---------- 過熱 → ひやす ---------- */
   function cool(c, x, y) {
-    c.heat = Math.max(0, c.heat - 0.13);
-    const h = planeHit(x, y);
-    const z = h ? U.clamp(h.z, c.zt - 8, c.zt + 8) : c.zt;
-    fx('cool', HX + 4, CR.TRY + 1.5, z, 4);
+    c.heat = Math.max(0, c.heat - 0.1);
+    /* さわったところに、ひんやりした つぶ */
+    const h = planeHit(x, y), hp = CR.hangPos(c);
+    const z = h ? U.clamp(h.z, hp.z - 8, hp.z + 8) : hp.z, yy = h ? U.clamp(h.y, hp.y - 4, hp.y + 8) : hp.y + 1;
+    fx('cool', HX + 4, yy, z, 4);
     call('cool');
   }
 
@@ -514,8 +515,11 @@
     const l = Math.max(3, CR.TRY - 2.5 - c.hy);
     const w2 = 9.81 / l;
     const light = c.box ? (c.box.empty ? 1.5 : 1) : 0.7;
-    const still = Math.abs(c.tv) < 0.2 && c.pokeT > 2.2 ? (c.auto || !P.active ? 4 : 1.9) : 0;
-    c.swv += (-w2 * c.sw - U.clamp(acc, -40, 40) / l * 0.06 * light - (2 * 0.12 * Math.sqrt(w2) + still) * c.swv) * dt;
+    /* 止まっているときは、運転手がゆれを止める（下ろしているあいだは、しっかり。つついた直後はそのまま） */
+    const still = Math.abs(c.tv) < 0.2 && c.pokeT > 2.2 ? (c.auto || !P.active || c.st === 'over' ? 1 : 0.5) : 0;
+    const k2 = w2 * (1 + 2 * still);
+    const damp = 2 * Math.sqrt(k2) * (0.12 + 0.88 * still);
+    c.swv += (-k2 * c.sw - U.clamp(acc, -40, 40) / l * 0.06 * light - damp * c.swv) * dt;
     c.sw += c.swv * dt;
     if (Math.abs(c.sw) > 0.26) { c.sw = Math.sign(c.sw) * 0.26; c.swv *= -0.3; }
   }
@@ -580,6 +584,8 @@
 
     /* モーターの熱 */
     c.heat = Math.max(0, c.heat - dt * (c.stuck ? (P.rush ? 0.5 : 0.09) : 0.06));
+    /* 熱くなってきた：ときどき小さなけむり（そろそろ止まるよ） */
+    if (!c.stuck && c.heat > 0.65 && Math.random() < dt * 1.2) { const hp = CR.hangPos(c); fx('smoke', HX + U.lerp(-2, 2, rnd()), hp.y + 0.6, hp.z, 1, { s: 0.5, life: 1.4 }); }
     if (!c.stuck && c.heat >= 1) {
       c.stuck = true; c.stuckT = 0; c.vSet = 0;
       call('fizzle'); P.stamp('smoke');
@@ -588,7 +594,8 @@
       c.stuckT += dt;
       c.tv = U.approach(c.tv, 0, 8, dt); c.zt += c.tv * dt;
       c.vCur = Math.max(0, c.vCur - 20 * dt); c.hy -= c.vCur * dt;
-      if (Math.random() < dt * 5) fx('smoke', HX + U.lerp(-3, 3, rnd()), CR.TRY + 3.5, c.zt - 1.5, 1);
+      /* けむりは吊り具のモーターから（画面の中で見えるところ） */
+      if (Math.random() < dt * 5) { const hp = CR.hangPos(c); fx('smoke', HX + U.lerp(-3, 3, rnd()), hp.y + 0.6, hp.z, 1); }
       swing(c, dt);
       if (c.heat < 0.3) { c.stuck = false; c.heat = 0.15; call('restart'); P.stamp('fix'); fx('star', HX, CR.TRY + 3, c.zt, 6); }
       return;
@@ -602,7 +609,8 @@
         if (c.cmdQ) { const q = c.cmdQ; c.cmdQ = null; command(c, { z: q.z }); break; }
         const tr = stopTruck();
         if (P.inputT > autoWait('idle') && Gm.t > c.startAt && c.stT > 0.3) {
-          if (tr && tr.boxes.length && !tr.ret && !tr.boxes[tr.boxes.length - 1].open) setGoal(c, { k: 'truck', t: tr, pick: true });
+          /* （船がいっぱいになったら、もう取りに行かない） */
+          if (tr && tr.boxes.length && !tr.ret && !tr.boxes[tr.boxes.length - 1].open && P.shipCount() < QUOTA) setGoal(c, { k: 'truck', t: tr, pick: true });
           else if (P.rush) {
             for (let s = 0; s < P.ground.length; s++) {
               const gb = P.ground[s].boxes;
@@ -681,7 +689,9 @@
           c.auto = !P.active || P.rush;
           c.vSet = c.auto ? (P.active ? 5.2 : 7.4) : V_TAP; vt = c.vSet;
         }
-        c.vCur = vt > c.vCur ? Math.min(vt, c.vCur + 16 * dt) : Math.max(vt, c.vCur - 20 * dt);
+        /* 高いところは速く、着く前だけ選んだ速さに（長押しでも待たせすぎない） */
+        const far = vt > 0 ? Math.max(vt, Math.min(13, (c.hy - base) * 1.5)) : 0;
+        c.vCur = far > c.vCur ? Math.min(far, c.vCur + 16 * dt) : Math.max(far, c.vCur - 20 * dt);
         if (c.hold) c.auto = false;
         c.hy -= c.vCur * dt;
         if (c.hy <= base) { c.hy = base; land(c); }
@@ -826,7 +836,7 @@
     const c = P.c, Gm = G();
     if (Gm.phase !== 'work') return null;
     const idle = P.inputT;
-    if (c.stuck) return { x: HX, y: CR.TRY + 2, z: c.zt, kind: 'rub' };
+    if (c.stuck) { const hp = CR.hangPos(c); return { x: HX, y: hp.y + 1, z: hp.z, kind: 'rub' }; }
     if (P.items.length && idle > 2.5) {
       const it = P.items.find((q) => q.st !== 'back' && q.st !== 'fly');
       if (it) return { x: it.x, y: it.y, z: it.z, kind: 'tap' };

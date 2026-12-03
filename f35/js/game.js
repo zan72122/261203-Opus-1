@@ -74,7 +74,9 @@
     t.ph += dt;
     if (t.st === 'in') {
       /* 止まる位置（前があいていればクレーンの下、ふさがっていれば列のうしろ） */
-      if (c.truck === t) t.tx = (c.idx === 0 && laneBlocked()) ? c.x - 17 : c.x;
+      /* （主役のクレーンが荷を持って道の上にいるあいだは、手前で待ってくれる） */
+      const wait = c.idx === 0 && (laneBlocked() || (P.c.box && Math.abs(P.c.zt - c.lane) < 4 && t.x < c.x - 9));
+      if (c.truck === t) t.tx = wait ? c.x - 17 : c.x;
       else t.tx = Math.min(c.x - QGAP, c.truck ? c.truck.x - QGAP : c.x - QGAP);
       const d = t.tx - t.x;
       /* （何もさわらないときは少し急ぐ） */
@@ -85,7 +87,6 @@
       t.x += t.v * dt;
       t.a = Math.min(1, t.a + dt * 0.8);
       if (d <= 0.05) {
-        t.x = Math.max(t.x, Math.min(t.x, t.tx));
         if (c.truck === t && Math.abs(t.tx - c.x) < 0.01) { t.x = c.x; t.st = 'stop'; }
         /* 道がふさがれている：プップー */
         if (c.truck === t && c.idx === 0 && laneBlocked() && G.phase === 'work') {
@@ -99,7 +100,9 @@
         t.squish = U.approach(t.squish, n >= 3 ? 1 : 0, n >= 3 ? 5 : 9, dt);
         t.sway = n >= 2 ? Math.sin(t.ph * 2.6) * (0.08 + 0.07 * (n - 2)) : 0;
         if (t.ret > 0) {
-          t.ret -= dt;
+          /* もう1つ積もうと運んでくるあいだは待つ */
+          const coming = P.c.box && ((P.c.goal && P.c.goal.k === 'truck') || Math.abs(P.c.zt - c.lane) < 3);
+          if (!coming) t.ret -= dt;
           if (t.ret <= 0 && !open) leave(t, true);
           else if (t.ret <= 0) t.ret = 0.5;
         } else if (n === 0) {
@@ -375,7 +378,9 @@
     }
     if (G.tHorn >= 0) {
       const th = G.t - G.tHorn;
-      G.S = Math.max(G.S, 0.9 + 1.45 * U.easeOut(U.sat(th / 48)) + 0.15 * U.sat((th - 48) / 60));
+      /* 長く遊んだ日は、星の出る夜の出港に */
+      if (G.night) G.S = Math.max(G.S, 1.3 + 1.3 * U.easeOut(U.sat(th / 22)));
+      else G.S = Math.max(G.S, 0.9 + 1.45 * U.easeOut(U.sat(th / 48)) + 0.15 * U.sat((th - 48) / 60));
       /* もやい綱を外す */
       for (const ln of port.lines) ln.rel = U.sat((th - 1.5 - ln.order * 0.9) / 2.2);
       /* 横に離れてから、前（夕日のほう）へ。軽い船は足が速い */
