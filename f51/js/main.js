@@ -2,9 +2,10 @@
 (function (g) {
   'use strict';
   var MR = g.MR, U = MR.U, V = MR.view, cam = MR.cam, R = MR.route, G = MR.game;
-  var SKY = MR.sky, SEA = MR.sea, GR = MR.ground, CITY = MR.city, TK = MR.track, TR = MR.train;
+  var SKY = MR.sky, SEA = MR.sea, GR = MR.ground, CITY = MR.city, TK = MR.track, TR = MR.train, FX = MR.fx, UI = MR.ui;
   var canvas = document.getElementById('c');
   V.init(canvas);
+  UI.layout();
   var ctx = V.ctx;
   var speed = parseFloat(MR.param('speed', '1')); if (isNaN(speed)) speed = 1;
   var autotap = MR.param('autotap', '');
@@ -18,6 +19,7 @@
     G.update(dt);
     SEA.update(dt);
     CITY.update(dt);
+    FX.update(dt);
   }
   /* 確認用：?skip=秒 で、その時間まで先に進めておく */
   var skip = parseFloat(MR.param('skip', '0')) || 0;
@@ -38,6 +40,7 @@
     MR.later.length = 0;
 
     SKY.draw(ctx, t);
+    FX.drawSky(ctx);
     SKY.drawFar(ctx, t);
     SEA.drawBase(ctx);
 
@@ -99,6 +102,7 @@
       TR.center(G.tr, pS);
       SEA.drawGulls(ctx, t, seaK, pS.x, pS.z - 20, R.BT);
     }
+    FX.draw(ctx);
     drawUI();
   }
 
@@ -143,45 +147,56 @@
     ctx.strokeStyle = 'rgba(255,255,255,' + a.toFixed(3) + ')'; ctx.lineWidth = lw;
     ctx.beginPath(); ctx.arc(x, y, r, 0, U.TAU); ctx.stroke();
   }
-  var pc = {};
+  var uiDt = 0;
   function drawUI() {
-    var t = G.t, i;
-    if (G.phase === 'wait' && G.t > 2.5 && G.taps === 0) {
-      /* 先頭の車両のあたりに、ゆっくり広がる白い輪 */
-      R.at(G.tr.s - G.tr.dir * 8, G.tr.n, pc);
-      if (cam.p(pc.x, R.BT + 1.6, pc.z)) {
-        var rr = U.clamp(6 * cam.f / cam.sz, 36, 110);
-        for (i = 0; i < 2; i++) {
-          var u = ((t * 0.45 + i * 0.5) % 1);
-          ring(cam.sx, cam.sy, rr * (0.55 + u * 0.75), 0.65 * (1 - u) * U.sstep(2.5, 3.5, t), 3.5);
-        }
-      }
-    }
+    var i;
     for (i = 0; i < G.rings.length; i++) {
       var q = G.rings[i], k = q.t / 0.9;
       ring(q.x, q.y, 14 + 46 * U.easeOut(k), 0.42 * (1 - k), 2.5);
     }
+    if (G.flash > 0.01) { ctx.fillStyle = 'rgba(255,250,220,' + (0.08 * G.flash).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
+    UI.draw(ctx, uiDt);
     if (G.fade > 0.003) { ctx.fillStyle = 'rgba(214,230,244,' + U.smooth(G.fade).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
   }
 
   /* ---------- 入力 ---------- */
   function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  /* 指ごとに、押しているボタンを覚える（長押し・同時押し） */
+  var downs = {};
+  function press(x, y, pid) {
+    var id = UI.hit(x, y);
+    if (id === 'bookclose') { UI.toggleBook(false); return; }
+    if (id === 'book') { UI.toggleBook(true); G.releaseAll(); return; }
+    if (id) { downs[pid] = id; G.press(id); return; }
+    G.tap(x, y);
+  }
+  function release(pid) {
+    var id = downs[pid];
+    if (id) { delete downs[pid]; G.release(id); }
+  }
   canvas.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     MR.audio.unlock();
+    try { canvas.setPointerCapture(e.pointerId); } catch (er) { }
     var p = pos(e);
-    G.tap(p.x, p.y);
+    press(p.x, p.y, e.pointerId);
   }, { passive: false });
   document.addEventListener('touchend', function () { MR.audio.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { MR.audio.unlock(); });
+  canvas.addEventListener('pointerup', function (e) { MR.audio.unlock(); release(e.pointerId); });
+  canvas.addEventListener('pointercancel', function (e) { release(e.pointerId); });
+  canvas.addEventListener('lostpointercapture', function (e) { release(e.pointerId); });
+  MR.input = { press: press, release: release };
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
 
   /* ---------- 画面サイズ ---------- */
   var resizeT = 0;
-  g.addEventListener('resize', function () { resizeT = 0.25; });
-  document.addEventListener('visibilitychange', function () { MR.audio.pause(document.hidden); last = 0; });
+  g.addEventListener('resize', function () { resizeT = 0.25; UI.layout(); });
+  document.addEventListener('visibilitychange', function () {
+    MR.audio.pause(document.hidden); last = 0;
+    if (document.hidden) { for (var k in downs) release(+k); G.releaseAll(); }
+  });
 
   /* ---------- 重いときは解像度を下げる ---------- */
   var ft = [], lastAdapt = 0, ceil = 1;
@@ -200,10 +215,20 @@
     else lastAdapt = now;
   }
 
-  var atT = 0;
+  /* 確認用：?autotap=1（ゆっくり）/ fast（速く）/ chaos（ボタンも画面もでたらめに、長押しも） */
+  var atT = 0, atHold = null, atHoldT = 0;
+  var IDS = ['go', 'go', 'brake', 'door', 'horn', 'back', 'knob', 'add', 'rem', 'car0', 'car1', 'car2', 'car3'];
   function autoTap(dt) {
+    if (atHold) { atHoldT -= dt; if (atHoldT <= 0) { G.release(atHold); atHold = null; } }
     atT -= dt; if (atT > 0) return;
-    atT = autotap === 'fast' ? 0.4 : 1.5;
+    atT = autotap === 'fast' ? 0.4 : autotap === 'chaos' ? 0.25 + Math.random() * 0.6 : 1.5;
+    if (autotap === 'chaos' && Math.random() < 0.6) {
+      var id = IDS[(Math.random() * IDS.length) | 0];
+      if (atHold) { G.release(atHold); atHold = null; }
+      G.press(id);
+      if (Math.random() < 0.3) { atHold = id; atHoldT = 0.3 + Math.random() * 1.5; } else G.release(id);
+      return;
+    }
     G.tap(Math.random() * V.W, Math.random() * V.H);
   }
 
@@ -213,7 +238,8 @@
     g.requestAnimationFrame(frame);
     if (!last) last = now;
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) V.resize(); }
+    if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) { V.resize(); UI.layout(); } }
+    uiDt = dt * (speed > 0 ? 1 : 0);
     var t0 = g.performance.now();
     var steps = speed > 1 ? Math.round(speed) : speed > 0 ? 1 : 0;
     for (var s = 0; s < steps; s++) { if (autotap) autoTap(dt); step(dt); }

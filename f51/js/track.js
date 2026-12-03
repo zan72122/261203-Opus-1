@@ -211,6 +211,11 @@
     gateU.length = 0;
     for (var i = 0; i < offsets.length; i++) gateU.push(stopFrontX - offsets[i] - SX);
   };
+  /* 駅の中心からの x で、ホーム柵の開口を決める */
+  TK.setGatesRel = function (xs) {
+    gateU.length = 0;
+    for (var i = 0; i < xs.length; i++) gateU.push(xs[i]);
+  };
   function sx(o) { return SX + o; }
   /* 駅の中心のコピー（くり返し） */
   function stOff() { return R.near(SX, cam.x) - SX; }
@@ -395,6 +400,7 @@
   };
   function drawPeople(ctx, people, X, t) {
     if (!people || !people.length) return;
+    for (var q = 0; q < people.length; q++) people[q].sh = 0;
     var d0 = cam.dist(X, 14, -6);
     if (d0 > 260) return;
     /* 奥から */
@@ -403,10 +409,24 @@
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
       if (p.a <= 0.01) continue;
-      if (!cam.p(X + p.x, PLAT, p.z)) continue;
+      if (!cam.p(X + p.x, PLAT + (p.y || 0), p.z)) continue;
       var bx = cam.sx, by = cam.sy, k = cam.f / cam.sz, h = p.h * k;
+      p.sx = bx; p.sy = by - h * 0.5; p.sh = h;
       if (h < 3) continue;
       ctx.globalAlpha = p.a;
+      /* うで：手をあげる（よろこぶ・おどろく）／耳をふさぐ */
+      var ar = p.arms || 0, cv = p.cover || 0;
+      if (ar > 0.02 || cv > 0.02) {
+        var wv = Math.sin(t * 9 + p.ph) * 0.25 * ar;
+        ctx.strokeStyle = shadeCss(p.top, dark); ctx.lineWidth = Math.max(1, h * 0.065); ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (var sd = -1; sd <= 1; sd += 2) {
+          var shx = bx + sd * h * 0.12, shy = by - h * 0.76;
+          var hx = cv > ar ? bx + sd * h * 0.1 : bx + sd * h * (0.22 + wv * sd * 0.3), hy = cv > ar ? by - h * 0.9 : by - h * (0.76 + 0.32 * ar);
+          ctx.moveTo(shx, shy); ctx.quadraticCurveTo(bx + sd * h * 0.24, shy - h * 0.06, hx, hy);
+        }
+        ctx.stroke(); ctx.lineCap = 'butt';
+      }
       var sw = p.walk > 0.05 ? Math.sin(t * 7 + p.ph) * 0.12 * h * p.walk : 0;
       var hw = h * 0.13;
       /* あし */
@@ -431,6 +451,18 @@
     }
     ctx.globalAlpha = 1;
   }
+  /* 画面の点に近い人（さわると、とんで手をふる） */
+  TK.hitPerson = function (people, x, y) {
+    var best = null, bd = 1e9;
+    if (!people) return null;
+    for (var i = 0; i < people.length; i++) {
+      var p = people[i];
+      if (p.a < 0.3 || !p.sh || p.sh < 6) continue;
+      var r = Math.max(28, p.sh * 0.7), dx = x - p.sx, dy = y - p.sy, d = Math.sqrt(dx * dx + dy * dy);
+      if (d < r && d < bd) { bd = d; best = p; }
+    }
+    return best;
+  };
   var shc = {};
   function shadeCss(hex, k) {
     var key = hex + (k * 20 | 0);
