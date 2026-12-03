@@ -13,6 +13,7 @@
   var OPX = -17.9, OPB = -26;                      /* 向かいのホーム */
   var WALLX = 8.6, FENCEX = 0.5, CEIL = 3.7;
   ST.YR = YR; ST.TR = TR; ST.FENCEX = FENCEX; ST.CEIL = CEIL;
+  ST.zMax = 3200;                                   /* 運転台のときは本線のつなぎ目まで（その先は route.js） */
   var GA = 0.7175;                                  /* レールの中心まで（標準軌 1435mm の半分） */
 
   /* 線路の中心 x（ホームの外で 4番→3番、1番→2番 に合流） */
@@ -166,7 +167,7 @@
 
   /* 高架の壁（side = -1 左、+1 右）。ホームの外だけ */
   function drawViaductWalls(ctx, side) {
-    var segs = [[PL_Z1 - 1, 3200], [-3200, PL_Z0 + 1]];
+    var segs = [[PL_Z1 - 1, ST.zMax], [-3200, PL_Z0 + 1]];
     for (var s = 0; s < 2; s++) {
       var za = segs[s][0], zb = segs[s][1];
       for (var i = 0; i < ZS.length - 1; i++) {
@@ -201,7 +202,8 @@
     LK = 0.1;
     /* 高架の床（全体） */
     for (i = 0; i < ZS.length - 1; i++) {
-      var z0 = ZS[i], z1 = ZS[i + 1], zm = (z0 + z1) / 2;
+      var z0 = ZS[i], z1 = Math.min(ST.zMax, ZS[i + 1]), zm = (z0 + z1) / 2;
+      if (z1 <= z0) continue;
       var n = (Math.abs(zm) > 240 && Math.abs(zm) < 480) ? 6 : 1;
       for (k = 0; k < n; k++) {
         var q0 = z0 + (z1 - z0) * k / n, q1 = z0 + (z1 - z0) * (k + 1) / n;
@@ -224,7 +226,8 @@
   function trackSegs(ti) {
     SEG.length = 0;
     for (var i = 0; i < ZS.length - 1; i++) {
-      var z0 = ZS[i], z1 = ZS[i + 1], zm = (z0 + z1) / 2;
+      var z0 = ZS[i], z1 = Math.min(ST.zMax, ZS[i + 1]), zm = (z0 + z1) / 2;
+      if (z1 <= z0) continue;
       var merge = (ti === 0 || ti === 3) && Math.abs(zm) > 240;
       if (merge && Math.abs(z0) > 445 && Math.abs(z1) > 445) continue;
       var n = merge ? 8 : 1;
@@ -255,7 +258,7 @@
     var zc = Math.round(cam.z / 4.95) * 4.95;
     ctx.beginPath();
     for (var zj = zc - 120; zj < zc + 120; zj += 4.95) {
-      if (!inFront(TR[ti], zj, 3)) continue;
+      if (zj > ST.zMax || !inFront(TR[ti], zj, 3)) continue;
       var xj = trackX(ti, zj);
       cam.seg(ctx, xj - hw, YS + 0.002, zj, xj + hw, YS + 0.002, zj);
     }
@@ -263,7 +266,7 @@
     ctx.beginPath();
     var zf = Math.round(cam.z / 0.625) * 0.625;
     for (var zk = zf - 40; zk < zf + 40; zk += 0.625) {
-      if (!inFront(TR[ti], zk, 1)) continue;
+      if (zk > ST.zMax || !inFront(TR[ti], zk, 1)) continue;
       var xk = trackX(ti, zk);
       for (var r2 = -1; r2 <= 1; r2 += 2) {
         var xr = xk + r2 * GA;
@@ -323,6 +326,7 @@
   function drawPoles(ctx, x) {
     for (var k = -50; k < 60; k++) {
       var z = POLE_Z0 + k * POLE_DZ;
+      if (z > ST.zMax) continue;
       var xx = x;
       if (Math.abs(z) > 250) xx = x < -8 ? wallX(-1, z) + 0.5 : wallX(1, z) - 0.5;
       if (!inFront(xx, z, 4)) continue;
@@ -339,6 +343,7 @@
     /* はり（2本の柱をつなぐ） */
     for (k = -50; k < 60; k++) {
       z = POLE_Z0 + k * POLE_DZ;
+      if (z > ST.zMax) continue;
       if (!inFront(-8, z, 6)) continue;
       d = dist(-8, z); if (d > 2500) continue;
       var xl = Math.abs(z) > 250 ? wallX(-1, z) + 0.5 : -13.6, xr = Math.abs(z) > 250 ? wallX(1, z) - 0.5 : -4.3;
@@ -392,7 +397,7 @@
       ctx.beginPath();
       var zc = Math.round(cam.z / 5) * 5;
       for (z = zc - 60; z < zc + 60; z += 5) {
-        if (!inFront(TR[tj2], z, 2)) continue;
+        if (z > ST.zMax || !inFront(TR[tj2], z, 2)) continue;
         cam.seg(ctx, trackX(tj2, z), YR + 5.0, z, trackX(tj2, z), YR + 6.15 - 0.1 * Math.cos((z % 50) / 50 * U.TAU), z);
       }
       ctx.strokeStyle = 'rgba(50,48,46,0.45)'; ctx.lineWidth = 0.6; ctx.stroke();
@@ -423,7 +428,8 @@
     ctx.fillStyle = 'rgba(60,58,52,0.05)'; ctx.fill();
     /* 柵の内側（点字ブロックのそば）は少しすり減って色が濃い */
     ctx.beginPath();
-    cam.quad(ctx, 1.25, 0.001, cam.z - 60, 2.6, 0.001, cam.z - 60, 2.6, 0.001, cam.z + 160, 1.25, 0.001, cam.z + 160);
+    var wz0 = Math.max(PL_Z0, cam.z - 60), wz1 = Math.min(PL_Z1, cam.z + 160);
+    if (wz1 > wz0) cam.quad(ctx, 1.25, 0.001, wz0, 2.6, 0.001, wz0, 2.6, 0.001, wz1, 1.25, 0.001, wz1);
     ctx.fillStyle = 'rgba(70,66,60,0.05)'; ctx.fill();
   }
   /* 乗車位置：車両のドアごとに、ふちと直角の2本の線と小さな三角 */
@@ -517,9 +523,10 @@
     if (p.lights > 0.05) drawFloorGlints(ctx);
     /* 床の目地（近く） */
     ctx.beginPath();
-    for (var xk = 1.6; xk < WALLX; xk += 1.2) cam.seg(ctx, xk, 0.002, cam.z - 120, xk, 0.002, cam.z + 160);
+    var jz0 = Math.max(PL_Z0, cam.z - 120), jz1 = Math.min(PL_Z1, cam.z + 160);
+    if (jz1 > jz0) for (var xk = 1.6; xk < WALLX; xk += 1.2) cam.seg(ctx, xk, 0.002, jz0, xk, 0.002, jz1);
     var zc = Math.round(cam.z / 1.2) * 1.2;
-    for (z = zc - 30; z < zc + 40; z += 1.2) { if (inFront(4, z, 2)) cam.seg(ctx, 1.4, 0.002, z, WALLX, 0.002, z); }
+    for (z = zc - 30; z < zc + 40; z += 1.2) { if (z > PL_Z0 && z < PL_Z1 && inFront(4, z, 2)) cam.seg(ctx, 1.4, 0.002, z, WALLX, 0.002, z); }
     ctx.strokeStyle = 'rgba(70,70,74,0.16)'; ctx.lineWidth = 1; ctx.stroke();
     /* 点字ブロック（黄色い帯）とふち */
     for (i = 0; i < ZS.length - 1; i++) {
@@ -536,7 +543,7 @@
     ctx.beginPath();
     var zd = Math.round(cam.z / 0.3) * 0.3;
     for (z = zd - 6; z < zd + 14; z += 0.3) {
-      if (!inFront(1, z, 0.5)) continue;
+      if (z < PL_Z0 || z > PL_Z1 || !inFront(1, z, 0.5)) continue;
       for (var xd = 0.9; xd < 1.13; xd += 0.06) {
         var pp = cam.proj(xd, 0.01, z); if (!pp) continue;
         var rr = 0.012 * pp.s; if (rr < 0.4) continue;
@@ -588,7 +595,8 @@
     /* ホーム柵の影（日なたの所だけ） */
     var of = shOff(1.15), om = shOff(0.62), op = shOff(0.5);
     ctx.beginPath();
-    var za = cam.z - 60, zb = cam.z + 120;
+    var za = Math.max(PL_Z0, cam.z - 60), zb = Math.min(PL_Z1, cam.z + 120);
+    if (zb <= za) return;
     cam.quad(ctx, FENCEX + of[0] - 0.03, 0.002, za + of[1], FENCEX + of[0] + 0.03, 0.002, za + of[1], FENCEX + of[0] + 0.03, 0.002, zb + of[1], FENCEX + of[0] - 0.03, 0.002, zb + of[1]);
     cam.quad(ctx, FENCEX + om[0] - 0.02, 0.002, za + om[1], FENCEX + om[0] + 0.02, 0.002, za + om[1], FENCEX + om[0] + 0.02, 0.002, zb + om[1], FENCEX + om[0] - 0.02, 0.002, zb + om[1]);
     cam.quad(ctx, FENCEX, 0.002, za, FENCEX + op[0], 0.002, za + op[1], FENCEX + op[0], 0.002, zb + op[1], FENCEX, 0.002, zb);
