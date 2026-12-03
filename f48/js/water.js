@@ -104,9 +104,11 @@
     for (i = wrings.length - 1; i >= 0; i--) { wrings[i].t += dt; if (wrings[i].t > 2.6) wrings.splice(i, 1); }
     if (!MOUTHS) MOUTHS = jetMouths();
     /* 噴き出しの強さ（弁の開き × 水位差） */
-    var head = Math.max(0, D.yU - lv[1]);
-    Wt.flow = st.fillValve * Math.sqrt(head / (D.yU - D.yL));
-    Wt.jet = st.fillValve * U.sstep(0, 0.6, D.yU - Wt.JET_Y - 0.2) * Math.min(1, Math.sqrt(head / 3));
+    var Q = st.q || { F: 0, U: 0, D: 0, L: 0 };
+    var head = Math.max(0, lv[2] - lv[1]);
+    Wt.flow = U.sat(Math.max(0, Q.F) / 1.35);
+    Wt.jet = Math.min(2, st.fillValve) * U.sstep(0, 0.6, lv[2] - Wt.JET_Y - 0.2) * Math.min(1, Math.sqrt(head / 3));
+    Wt.big = U.sat((Math.abs(Q.U) + Math.abs(Q.L)) / 5);
     var under = lv[1] > Wt.JET_Y - 0.25;  /* 口が水の中 */
     /* 噴き出しが水に落ちるところ：あわとしぶき */
     if (Wt.flow > 0.02) {
@@ -124,29 +126,61 @@
         boils.push({ x: 4 + rnd() * (D.Lc - 10), z: (rnd() < 0.5 ? 5 : 19) + (rnd() - 0.5) * 4, t: 0, life: 2.4 + rnd() * 1.5, r: 2.5 + rnd() * 3 });
       }
     }
+    /* 上の門のすき間から、どっと流れこむ（水位差があるうちに開けたとき） */
+    var GU = D.gates.up, GL = D.gates.low;
+    if (Q.U > 0.3 && lv[2] > lv[1] + 0.25) {
+      var fw = Wt.fallWidth(), fall = Wt.fallHit(lv);
+      var nU = Math.min(1, Q.U / 4);
+      for (var kq = 0; kq < 3; kq++) {
+        if (rnd() < dt * 30 * nU) addFoam(fall + (rnd() - 0.5) * 3, D.half + (rnd() - 0.5) * 2 * fw, 1.8 + rnd() * 2, -3 - rnd() * 5 * nU, (rnd() - 0.5) * 3, 5 + rnd() * 4, 0.95, 1.1);
+        if (rnd() < dt * 40 * nU) addDrop(fall + (rnd() - 0.5) * 2, lv[1] + 0.3, D.half + (rnd() - 0.5) * 2 * fw, -1 - rnd() * 3, 3 + rnd() * 6 * nU, (rnd() - 0.5) * 3, 0.6 + rnd() * 0.8, 1.5);
+      }
+      if (rnd() < dt * 6 * nU) boils.push({ x: fall - 4 - rnd() * 20, z: 3 + rnd() * (D.Wc - 6), t: 0, life: 2 + rnd(), r: 3 + rnd() * 4 });
+    } else if (Math.abs(Q.U) > 0.15) {
+      /* 水位がほぼ同じでも、水が動くところはざわざわ */
+      var sgU = Q.U > 0 ? -1 : 1;
+      if (rnd() < dt * 8 * Math.min(1, Math.abs(Q.U) / 2)) addFoam(D.Lc + sgU * (3 + rnd() * 8), 3 + rnd() * (D.Wc - 6), 1.5 + rnd(), sgU * (2 + rnd() * 3), (rnd() - 0.5), 5, 0.6, 0.8);
+    }
+    /* 閘室から下の運河へ、どっと流れ出る */
+    if (Q.L > 0.3) {
+      var nL = Math.min(1, Q.L / 4);
+      if (rnd() < dt * 12 * nL) boils.push({ x: -3 - rnd() * 30, z: 3 + rnd() * (D.Wc - 6), t: 0, life: 2.2 + rnd(), r: 3 + rnd() * 4 });
+      for (var kl = 0; kl < 2; kl++) if (rnd() < dt * 18 * nL) addFoam(-2 - rnd() * 14, 2 + rnd() * (D.Wc - 4), 1.8 + rnd() * 2, -3 - rnd() * 6 * nL, (rnd() - 0.5) * 2.5, 6 + rnd() * 4, 0.85, 1.0);
+      if (rnd() < dt * 10 * nL) addFoam(4 + rnd() * 30, 3 + rnd() * (D.Wc - 6), 1.2 + rnd(), -2 - rnd() * 3, (rnd() - 0.5), 4, 0.5, 0.6);
+    }
+    /* 素通り：閘室の中を、下の門へむかって白い流れ */
+    if ((st.through || 0) > 0.3) {
+      var nt = Math.min(1, st.through / 3);
+      if (rnd() < dt * 14 * nt) addFoam(6 + rnd() * (D.Lc - 12), 2 + rnd() * (D.Wc - 4), 1 + rnd() * 1.2, -2 - 5 * nt, (rnd() - 0.5) * 0.8, 5 + rnd() * 3, 0.55, 0.5);
+    }
     /* 水がぬけるとき：下の運河の門のそばにわき上がり */
     if (st.drainValve > 0.02) {
-      var df = st.drainValve * Math.sqrt(Math.max(0, lv[1] - lv[0]) / (D.yU - D.yL));
+      var df = Math.min(2, st.drainValve) * Math.sqrt(Math.max(0, lv[1] - lv[0]) / (D.yU - D.yL));
       if (rnd() < dt * 5 * df) boils.push({ x: -6 - rnd() * 30, z: 3 + rnd() * (D.Wc - 6), t: 0, life: 2.5 + rnd(), r: 3 + rnd() * 3.5 });
       if (rnd() < dt * 6 * df) addFoam(-4 - rnd() * 20, 2 + rnd() * (D.Wc - 4), 2 + rnd() * 2, -1.5 - rnd() * 2, (rnd() - 0.5), 7 + rnd() * 4, 0.7, 0.8);
     }
     /* 船の航跡 */
     var S = LK.ship;
-    if (Math.abs(S.v) > 0.25) {
-      var sv = Math.min(1, Math.abs(S.v) / 6);
-      if (rnd() < dt * 12 * sv) addFoam(S.x - 1 - rnd() * 3, S.z + (rnd() - 0.5) * 6, 0.8 + rnd() * 1.0, -S.v * 0.25, (rnd() - 0.5) * 1.0, 3.5 + rnd() * 3, 0.42, 0.32);
-      if (rnd() < dt * 10 * sv) { var sd = rnd() < 0.5 ? -1 : 1; addFoam(S.x + S.L - 6 + rnd() * 4, S.z + sd * (2.5 + rnd() * 4), 0.9 + rnd(), S.v * 0.2, sd * (1.2 + rnd()), 3 + rnd() * 3, 0.65, 0.9); }
+    if (Math.abs(S.v) > 0.25 && !LK.game.sh.grounded) {
+      var sv = Math.min(1, Math.abs(S.v) / 6), mv = S.v > 0 ? 1 : -1;
+      /* うしろ（進む向きと反対のはし）に航跡、前のはしに白い波 */
+      var tail = mv > 0 ? S.x : S.x + S.L, nose = mv > 0 ? S.x + S.L : S.x;
+      if (rnd() < dt * 12 * sv) addFoam(tail - mv * (1 + rnd() * 3), S.z + (rnd() - 0.5) * 6, 0.8 + rnd() * 1.0, -S.v * 0.25, (rnd() - 0.5) * 1.0, 3.5 + rnd() * 3, 0.42, 0.32);
+      if (rnd() < dt * 10 * sv) { var sd = rnd() < 0.5 ? -1 : 1; addFoam(nose - mv * (6 - rnd() * 4), S.z + sd * (2.5 + rnd() * 4), 0.9 + rnd(), S.v * 0.2, sd * (1.2 + rnd()), 3 + rnd() * 3, 0.65, 0.9); }
     }
     /* あわ */
     for (i = foam.length - 1; i >= 0; i--) {
       p = foam[i]; p.t += dt;
       if (p.t > p.life) { foam.splice(i, 1); continue; }
       var dmp = Math.exp(-0.45 * dt);
-      p.vx *= dmp; p.vz *= dmp; p.x += p.vx * dt; p.z += p.vz * dt; p.r += p.grow * dt;
+      p.vx *= dmp; p.vz *= dmp;
+      p.vx += (LK.game.currentAt(p.x) * 1.5 - p.vx) * 0.25 * dt;
+      p.x += p.vx * dt; p.z += p.vz * dt; p.r += p.grow * dt;
       if (p.z < 0.6) { p.z = 0.6; p.vz = Math.abs(p.vz) * 0.4; }
       if (p.z > D.Wc - 0.6) { p.z = D.Wc - 0.6; p.vz = -Math.abs(p.vz) * 0.4; }
-      /* 水位のちがう門の向こうへは行かない */
-      if (lv[1] !== lv[0] && p.x < 1 && p.x > -0.5) p.x = 1;
+      /* 閉まった門の向こうへは行かない */
+      if (D.gates.low.open < 0.3 && p.x < 1 && p.x > -0.5) p.x = p.vx < 0 ? 1 : -0.5;
+      if (D.gates.up.open < 0.3 && p.x > D.Lc - 1 && p.x < D.Lc + D.apex + 1) p.x = p.vx < 0 ? D.Lc + D.apex + 1 : D.Lc - 1;
     }
     for (i = drops.length - 1; i >= 0; i--) {
       p = drops[i]; p.t += dt;
@@ -162,6 +196,43 @@
       }
     }
   };
+  /* 上の門の開いたすき間の半はば（z）と、落ちた水が当たる x */
+  Wt.fallWidth = function () { return D.half * Math.min(0.92, 0.12 + D.gates.up.open * 1.6); };
+  Wt.fallHit = function (lv) {
+    var drop = Math.max(0.05, Math.max(lv[2], D.upBot) - lv[1]), v = 2 + 3 * Math.sqrt(Math.max(0, lv[2] - Math.max(lv[1], D.upBot)));
+    return D.Lc - v * Math.sqrt(2 * drop / 9.8);
+  };
+  /* 上の門から、閘室へ落ちる水のかたまり（どっと流れる） */
+  Wt.drawFall = function (ctx, lv) {
+    var Q = LK.game.q;
+    if (!Q || Q.U < 0.3 || lv[2] < lv[1] + 0.25) return;
+    var k = Math.min(1, Q.U / 4), top = Math.max(lv[2], D.upBot) - 0.1, drop = Math.max(0.05, top - lv[1]);
+    var v = 2 + 3 * Math.sqrt(Math.max(0, lv[2] - Math.max(lv[1], D.upBot))), tH = Math.sqrt(2 * drop / 9.8);
+    var hw = Wt.fallWidth(), N = 8, rows = [], i, j;
+    for (i = 0; i <= N; i++) {
+      var t = tH * i / N, x = D.Lc + 0.3 - v * t, y = top - 4.9 * t * t, row = [];
+      for (j = 0; j <= 4; j++) {
+        cam.proj(x, y, D.half + (j / 4 * 2 - 1) * hw, tmp);
+        if (tmp.z < 2) return;
+        row.push(tmp.sx, tmp.sy);
+      }
+      rows.push(row);
+    }
+    ctx.beginPath();
+    ctx.moveTo(rows[0][0], rows[0][1]);
+    for (i = 1; i <= N; i++) ctx.lineTo(rows[i][0], rows[i][1]);
+    for (i = N; i >= 0; i--) ctx.lineTo(rows[i][8], rows[i][9]);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(232,244,244,' + (0.55 + 0.35 * k).toFixed(3) + ')';
+    ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.beginPath();
+    for (j = 0; j <= 4; j++) for (i = 0; i <= N; i++) { if (i) ctx.lineTo(rows[i][j * 2], rows[i][j * 2 + 1]); else ctx.moveTo(rows[i][j * 2], rows[i][j * 2 + 1]); }
+    ctx.setLineDash([10, 14]); ctx.lineDashOffset = -T * 120;
+    ctx.strokeStyle = 'rgba(150,195,200,0.6)'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.setLineDash([]); ctx.restore();
+  };
+
   /* 噴き出しの速さ（√(2g×水位差) を見やすく少しおさえる） */
   function jetV(h) { return 2.6 + 4.2 * Wt.jet; }
 
@@ -187,14 +258,22 @@
       ctx.save();
       ctx.clip();
       var deep = B.id === 1 ? (D.yTop - lv[1]) / (D.yTop - D.yL) : (B.id === 0 ? 0.55 : 0);
-      ctx.fillStyle = waterGrad(ctx, deep, 1);
+      /* 上の運河の水がへると、川底がすけて見える */
+      var reveal = B.id === 2 ? U.sstep(D.upBot + 3.4, D.upBot + 0.25, lv[2]) : 0;
+      if (reveal > 0.003) { Wt.reveal = reveal; LK.props.drawBed(ctx, reveal); }
+      else if (B.id === 2) Wt.reveal = 0;
+      ctx.fillStyle = waterGrad(ctx, deep + reveal * 0.4, 1 - 0.88 * reveal);
       ctx.fillRect(0, 0, cam.W, cam.H);
       /* 映り込み（さかさまの景色）を描いて、水の色を重ねる */
-      R.mirror = B.y;
-      reflect(ctx, B.y, B.id);
-      R.mirror = null;
-      var turb = B.id === 1 ? Math.min(1, (Wt.flow || 0) * 1.6) : 0;
-      ctx.fillStyle = waterGrad(ctx, deep, 0.5 + 0.25 * turb);
+      if (reveal < 0.5) {
+        ctx.globalAlpha = 1 - reveal * 2;
+        R.mirror = B.y;
+        reflect(ctx, B.y, B.id);
+        R.mirror = null;
+        ctx.globalAlpha = 1;
+      }
+      var turb = B.id === 1 ? Math.min(1, ((Wt.flow || 0) + (Wt.big || 0)) * 1.6) : B.id === 0 ? Math.min(1, (Wt.big || 0) * 1.2) : 0;
+      ctx.fillStyle = waterGrad(ctx, deep, (0.5 + 0.25 * turb) * (1 - 0.8 * reveal));
       ctx.fillRect(0, 0, cam.W, cam.H);
       ctx.restore();
     }
@@ -203,13 +282,14 @@
   /* 水面の上のもの：さざ波・わき上がり・あわ・船の影 */
   Wt.drawSurface = function (ctx, lv) {
     var i, p, s, lw;
-    var turb = Math.min(1, (Wt.flow || 0) * 1.4);
+    var turb = Math.min(1, ((Wt.flow || 0) + (Wt.big || 0)) * 1.4);
     /* さざ波 */
     ctx.lineCap = 'round';
     for (var pass = 0; pass < 2; pass++) {
       ctx.beginPath();
       for (i = 0; i < rip.length; i++) {
         var r = rip[i], y = levelAt(r[0], lv), inCh = r[0] > 0 && r[0] < D.Lc;
+        if (r[0] > D.Lc && Wt.reveal > 0.6) continue;
         var k = 0.5 + 0.5 * Math.sin(T * r[4] * 1.3 + r[3] + pass * 2.1);
         if (k < 0.25) continue;
         var dz = inCh ? (turb * 1.2 * Math.sin(T * 1.7 + r[3])) : 0.25 * Math.sin(T * 0.3 + r[3]);
@@ -309,7 +389,7 @@
         cam.proj(x + Math.sin(ph * 0.7) * 0.6, lv[1] + 0.6 + k * 0.7, z + Math.cos(ph) * 0.6, tmp);
         if (tmp.z < 2) continue;
         var s = r * tmp.s;
-        ctx.globalAlpha = 0.55 * Wt.jet * (1 - k * 0.25);
+        ctx.globalAlpha = Math.min(1, 0.55 * Wt.jet * (1 - k * 0.25));
         ctx.drawImage(dropSp, tmp.sx - s, tmp.sy - s, s * 2, s * 2);
       }
     }
@@ -338,7 +418,7 @@
     var gate = which === 'up' ? D.gates.up : D.gates.low;
     var dh = hiL - loL;
     if (dh < 0.4 || gate.open > 0.02) return;
-    var k = Math.min(1, dh / 4);
+    var k = Math.min(1, dh / 4) * (1 + 1.5 * (gate.bent || 0));
     ctx.beginPath();
     var sa = Math.sin(D.alpha), ca = Math.cos(D.alpha), L = D.leaf;
     /* 合わせ目（まんなか）と、扉の下のはしから */
@@ -362,8 +442,8 @@
         cam.proj(D.Lc - 0.05, loL, z0 + dz * v * tH, tmp); ctx.lineTo(tmp.sx, tmp.sy);
       }
     }
-    ctx.strokeStyle = 'rgba(240,248,250,' + (0.55 * k).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1, cam.f / 700);
+    ctx.strokeStyle = 'rgba(240,248,250,' + Math.min(0.9, 0.55 * k).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, cam.f / 700) * (1 + 2 * (gate.bent || 0));
     ctx.stroke();
     ctx.lineWidth = 0.8;
   };
