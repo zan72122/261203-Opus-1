@@ -178,6 +178,10 @@
     /* 全体を少し右へ（宙返りが画面に入るように） */
     for (const q of fine) q[0] += CXO;
     PK.coaster = { s: 0, v: 0, wait: 3, lift: false, fast: 0 };
+    /* 画面の上での線路の範囲（さわる判定用） */
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of fine) { pr(q[0], q[1], q[2]); x0 = Math.min(x0, o.x); x1 = Math.max(x1, o.x); y0 = Math.min(y0, o.y); y1 = Math.max(y1, o.y); }
+    PK.coasterBox = [x0, y0, x1, y1];
   }
   function trackAt(s, out) {
     const L = track.len; s = U.clamp(s, 0, track.L);
@@ -262,7 +266,7 @@
   }
 
   /* ---------- メリーゴーランド（約78m先） ---------- */
-  const MG = { x: -40, z: 78, R: 7.0, rot: 0, horses: [] };
+  const MG = { x: -40, z: 78, R: 7.0, rot: 0, horses: [], boost: 0 };
   for (let i = 0; i < 12; i++) MG.horses.push({ a: i / 12 * U.TAU, r: 5.5, ph: i * 1.7, c: i % 3 });
   for (let i = 0; i < 8; i++) MG.horses.push({ a: (i + 0.5) / 8 * U.TAU, r: 3.9, ph: i * 2.3 + 1, c: (i + 1) % 3 });
   PK.MG = MG;
@@ -292,7 +296,7 @@
   function drawCarousel(c, sh, S, t, gctx, gs) {
     const x0 = MG.x, z0 = MG.z, Rr = MG.R, rot = MG.rot;
     pr(x0, 0, z0); if (o.x < -Rr * o.s * 1.5) return;
-    const bulbK = 0.55 + 0.45 * U.sstep(0.35, 0.8, S);
+    const bulbK = Math.min(1.2, 0.55 + 0.45 * U.sstep(0.35, 0.8, S) + 0.4 * MG.boost * (0.5 + 0.5 * Math.sin(t * 14)));
     mgBulbs.length = 0;
     const ring = (r, y, n, off) => {
       const a = [];
@@ -655,9 +659,24 @@
       ctx.beginPath(); ctx.ellipse(x + sw, y + hmax * 0.07, hmax * 0.018, hmax * 0.075, 0, 0, U.TAU); ctx.fill();
     }
   };
-  PK.update = function (dt, t) {
-    MG.rot += dt * U.TAU / 16;
-    PK.updateCoaster(dt);
-    PK.updatePeople(dt);
+  PK.update = function (dt, t, flow) {
+    flow = flow === undefined ? 1 : flow;
+    /* さわると少しのあいだ速く回る（逆まわりの時間には、いっしょに逆へ） */
+    MG.boost = Math.max(0, MG.boost - dt / 6);
+    MG.rot += dt * flow * U.TAU / 16 * (1 + 2.2 * U.smooth(MG.boost));
+    if (flow > 0) PK.updateCoaster(dt);
+    PK.updatePeople(dt * flow);
   };
+  /* ---------- さわれる所 ---------- */
+  PK.hit = function (x, y) {
+    if (y < PK.bandY0 || y > PK.shoreY + 10) return null;
+    pr(MG.x, 3.2, MG.z);
+    const rx = MG.R * o.s * 1.25, ry = 5.5 * o.s;
+    if (Math.abs(x - o.x) < rx && Math.abs(y - o.y) < ry) return 'merry';
+    const b = PK.coasterBox;
+    if (b && x > b[0] - 10 && x < b[2] + 10 && y > b[1] - 10 && y < b[3]) return 'coaster';
+    return null;
+  };
+  PK.merryGo = function () { MG.boost = 1; };
+  PK.coasterGo = function () { const C = PK.coaster; if (C.wait > 0.3) { C.wait = 0.3; return true; } return false; };
 })(window);
