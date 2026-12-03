@@ -4,7 +4,7 @@
   'use strict';
   var LK = g.LK, U = LK.U;
   var A = LK.audio = { ctx: null };
-  var master, noiseBuf, wind, windF, rush, rushF, splash, motor, motorG, eng, engG, engF, paused = false, nextBird = 4;
+  var master, noiseBuf, wind, windF, rush, rushF, splash, motor, motorG, eng, engG, engF, rainG, paused = false, nextBird = 4;
 
   A.unlock = function () {
     try {
@@ -38,6 +38,7 @@
     var w = loopNoise('lowpass', 380, 0.4); wind = w.g; windF = w.f;
     var r = loopNoise('bandpass', 520, 0.6, 0.8); rush = r.g; rushF = r.f;
     var sp = loopNoise('highpass', 1800, 0.5); splash = sp.g;
+    var rn = loopNoise('highpass', 3200, 0.3, 1.3); rainG = rn.g;
     /* 門のモーター：ひくいうなり */
     motor = c.createOscillator(); motor.type = 'sawtooth'; motor.frequency.value = 58;
     var mf = c.createBiquadFilter(); mf.type = 'lowpass'; mf.frequency.value = 240;
@@ -60,7 +61,8 @@
     wind.gain.setTargetAtTime(0.035 + 0.02 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1), now, 0.5);
     windF.frequency.setTargetAtTime(360 + 140 * Math.sin(t * 0.21), now, 0.8);
     var flow = (LK.water.flow || 0), jet = LK.water.jet || 0, drain = st.drainValve || 0;
-    rush.gain.setTargetAtTime(0.012 + 0.11 * flow + 0.06 * drain, now, 0.4);
+    var q = st.q || {}, big = Math.min(1, (Math.abs(q.U || 0) + Math.abs(q.L || 0)) / 6);
+    rush.gain.setTargetAtTime(0.012 + 0.11 * flow + 0.05 * Math.min(1, drain) + 0.12 * big, now, 0.4);
     rushF.frequency.setTargetAtTime(380 + 420 * flow, now, 0.5);
     splash.gain.setTargetAtTime(0.05 * jet * (st.lv[1] < LK.water.JET_Y - 0.3 ? 1 : 0.25), now, 0.3);
     motorG.gain.setTargetAtTime(st.gateMoving ? 0.035 : 0, now, 0.25);
@@ -69,7 +71,158 @@
     eng.frequency.setTargetAtTime(38 + 6 * Math.min(1, v / 5), now, 0.8);
     nextBird -= dt;
     if (nextBird < 0) { nextBird = 5 + Math.random() * 9; A.bird(Math.random() * 1.4 - 0.7, 0.5); }
+    /* 雨のさあさあ */
+    var ra = LK.props ? (LK.props.rainA || 0) : 0;
+    rainG.gain.setTargetAtTime(0.05 * ra, now, 0.4);
   };
+
+  /* ---- 小さな音の部品 ---- */
+  function tone(type, f0, f1, t0, len, vol, p) {
+    var c = A.ctx, o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t0); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + len);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.02, len * 0.2)); gn.gain.exponentialRampToValueAtTime(0.0005, t0 + len);
+    o.connect(gn); (p !== undefined ? pan(gn, p) : gn).connect(master); o.start(t0); o.stop(t0 + len + 0.05);
+  }
+  function noise(type, f, q, t0, len, vol, f1) {
+    var c = A.ctx, s = c.createBufferSource(); s.buffer = noiseBuf;
+    var fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); fl.Q.value = q || 0.7;
+    if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t0 + len);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.05, len * 0.2)); gn.gain.exponentialRampToValueAtTime(0.0005, t0 + len);
+    s.connect(fl); fl.connect(gn); gn.connect(master); s.start(t0, Math.random()); s.stop(t0 + len + 0.05);
+  }
+  function now0() { return A.ctx.currentTime + 0.01; }
+
+  /* 水がどっと流れる「ざばーっ」（こわくない、ひくめの水音） */
+  A.rush = function (k) {
+    if (!ok()) return;
+    var t = now0();
+    noise('lowpass', 900, 0.6, t, 2.6 + k * 1.5, 0.16 + 0.12 * k, 300);
+    noise('bandpass', 1800, 0.8, t + 0.05, 1.6, 0.06 + 0.05 * k, 600);
+  };
+  A.splashSmall = function () { if (!ok()) return; noise('bandpass', 1400, 0.9, now0(), 0.8, 0.07, 500); };
+  A.splashBig = function (k) { if (!ok()) return; var t = now0(); noise('lowpass', 700, 0.8, t, 0.9, 0.12 * (k || 1), 200); tone('sine', 220, 90, t, 0.3, 0.07); };
+  /* ぴったり：きらりん */
+  A.perfect = function () {
+    if (!ok()) return;
+    var t = now0();
+    [1046.5, 1318.5, 1568, 2093].forEach(function (f, i) { tone('sine', f, f, t + i * 0.07, 0.6, 0.05); });
+  };
+  /* ごつん（やわらかいゴムに当たったような「ぼよん」） */
+  A.bonk = function (k) {
+    if (!ok()) return;
+    var t = now0(), c = A.ctx;
+    var o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(95, t + 0.25); o.frequency.exponentialRampToValueAtTime(140, t + 0.4);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.16 * (0.5 + 0.5 * (k || 0.5)), t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, t + 0.5);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + 0.55);
+    noise('lowpass', 400, 0.7, t, 0.25, 0.06);
+  };
+  A.boing = function (k) {
+    if (!ok()) return;
+    var t = now0(), c = A.ctx, o = c.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(330, t);
+    var lfo = c.createOscillator(); lfo.frequency.value = 14; var lg = c.createGain(); lg.gain.value = 60;
+    lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + 0.5);
+    o.frequency.exponentialRampToValueAtTime(220, t + 0.45);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.09 * (k || 1), t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, t + 0.5);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + 0.55);
+  };
+  /* 門のモーターが熱くなった「ぷすー」 */
+  A.overheat = function () {
+    if (!ok()) return;
+    var t = now0();
+    tone('square', 520, 520, t, 0.12, 0.025); tone('square', 420, 420, t + 0.16, 0.14, 0.025);
+    noise('highpass', 1500, 0.5, t + 0.2, 1.4, 0.05, 700);
+    tone('sawtooth', 90, 40, t, 0.8, 0.03);
+  };
+  A.fizz = function () { if (!ok()) return; noise('highpass', 2500, 0.5, now0(), 0.35, 0.035); };
+  A.cool = function () { if (!ok()) return; noise('highpass', 2200, 0.4, now0(), 0.9, 0.05, 900); };
+  A.clunk = function () { if (!ok()) return; var t = now0(); tone('triangle', 160, 80, t, 0.18, 0.08); noise('lowpass', 600, 0.7, t, 0.12, 0.05); };
+  /* トン（かなづち） */
+  A.hammer = function () { if (!ok()) return; var t = now0(); tone('triangle', 900, 600, t, 0.09, 0.08); tone('sine', 1800, 1500, t, 0.05, 0.03); };
+  /* なおった：ピロリン */
+  A.fixed = function () {
+    if (!ok()) return;
+    var t = now0();
+    [784, 988, 1175, 1568].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.08, 0.35, 0.045); });
+  };
+  /* ハンドルのカチャ（段ごとに少し高く） */
+  A.clank = function (n) {
+    if (!ok()) return;
+    var t = now0(), f = 500 + (n || 1) * 120;
+    tone('square', f, f * 0.8, t, 0.07, 0.03); noise('bandpass', 3000, 2, t, 0.06, 0.05);
+    tone('triangle', f * 1.5, f * 1.5, t + 0.08, 0.1, 0.025);
+  };
+  A.squeak = function () { if (!ok()) return; var t = now0(); tone('triangle', 900, 500, t, 0.35, 0.035); tone('triangle', 800, 450, t + 0.15, 0.3, 0.03); };
+  A.hiss = function () { if (!ok()) return; noise('highpass', 1800, 0.4, now0(), 0.6, 0.025, 900); };
+  /* ハンドルがぽーん */
+  A.pop = function () {
+    if (!ok()) return;
+    var t = now0();
+    tone('sine', 300, 1400, t, 0.18, 0.12);
+    tone('triangle', 700, 350, t + 0.2, 0.5, 0.05);
+  };
+  A.boop = function (k) { if (!ok()) return; var f = 420 * (k || 1); tone('sine', f, f * 1.6, now0(), 0.14, 0.08); };
+  A.pip = function () { if (!ok()) return; tone('sine', 1320, 1760, now0(), 0.12, 0.05); };
+  A.whoosh = function () { if (!ok()) return; noise('bandpass', 600, 1.2, now0(), 0.5, 0.06, 2000); };
+  /* 船：ボッ？（川底について動けない） */
+  A.toot2 = function () {
+    if (!ok()) return;
+    var c = A.ctx, t = now0();
+    [0, 0.3].forEach(function (d, k) {
+      var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(k ? 125 : 110, t + d); o.frequency.linearRampToValueAtTime(k ? 140 : 110, t + d + 0.2);
+      var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0, t + d); gn.gain.linearRampToValueAtTime(0.08, t + d + 0.03); gn.gain.linearRampToValueAtTime(0, t + d + 0.22);
+      o.connect(f); f.connect(gn); gn.connect(master); o.start(t + d); o.stop(t + d + 0.25);
+    });
+  };
+  /* ポッポッポー（たのしい・わらう） */
+  A.toot3 = function () {
+    if (!ok()) return;
+    var c = A.ctx, t = now0();
+    [[0, 0.15, 165], [0.22, 0.15, 165], [0.44, 0.5, 196]].forEach(function (a) {
+      var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = a[2];
+      var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 800;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0, t + a[0]); gn.gain.linearRampToValueAtTime(0.07, t + a[0] + 0.03); gn.gain.setValueAtTime(0.07, t + a[0] + a[1] - 0.05); gn.gain.linearRampToValueAtTime(0, t + a[0] + a[1]);
+      o.connect(f); f.connect(gn); gn.connect(master); o.start(t + a[0]); o.stop(t + a[0] + a[1] + 0.05);
+    });
+  };
+  /* バックのピッピッ */
+  A.beeps = function (n) { if (!ok()) return; var t = now0(); for (var i = 0; i < (n || 3); i++) tone('square', 1100, 1100, t + i * 0.32, 0.14, 0.022); };
+  /* 船が川底について「ぎぎ…」 */
+  A.creak = function () { if (!ok()) return; var t = now0(); tone('sawtooth', 70, 55, t, 0.9, 0.04); noise('lowpass', 300, 1, t, 0.8, 0.05); };
+  A.floatUp = function () { if (!ok()) return; var t = now0(); tone('sine', 300, 600, t, 0.3, 0.07); tone('sine', 450, 900, t + 0.12, 0.3, 0.05); };
+  /* 大成功のファンファーレ（やさしく） */
+  A.fanfare = function () {
+    if (!ok()) return;
+    var t = now0(), mel = [[523.3, 0, 0.18], [659.3, 0.18, 0.18], [784, 0.36, 0.18], [1046.5, 0.54, 0.6], [784, 0.9, 0.16], [1046.5, 1.08, 0.8]];
+    mel.forEach(function (m) { tone('triangle', m[0], m[0], t + m[1], m[2] + 0.25, 0.07); tone('sine', m[0] * 2, m[0] * 2, t + m[1], m[2], 0.02); });
+    A.toot3();
+  };
+  /* いまいち：ぷぇ〜（おどけた音） */
+  A.meh = function () {
+    if (!ok()) return;
+    var c = A.ctx, t = now0(), o = c.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(392, t); o.frequency.linearRampToValueAtTime(330, t + 0.3); o.frequency.linearRampToValueAtTime(262, t + 0.9);
+    var lfo = c.createOscillator(); lfo.frequency.value = 6; var lg = c.createGain(); lg.gain.value = 8; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + 1);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.07, t + 0.05); gn.gain.linearRampToValueAtTime(0, t + 1.0);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + 1.05);
+  };
+  /* 水が下までぬけた：さがっていくチャイム */
+  A.chimeDown = function () {
+    if (!ok()) return;
+    var t = now0();
+    [1046.5, 784, 659.3, 523.3].forEach(function (f, i) { tone('sine', f, f, t + i * 0.16, 1.2, 0.06); });
+  };
+  A.bedReveal = function () { if (!ok()) return; var t = now0(); [392, 523.3, 659.3].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.12, 0.5, 0.04); }); };
+  A.treasure = function () {
+    if (!ok()) return;
+    var t = now0();
+    [1318.5, 1568, 2093, 2637, 3136].forEach(function (f, i) { tone('sine', f, f, t + i * 0.06, 0.5, 0.04); });
+  };
+  A.rainStart = function () { if (!ok()) return; noise('highpass', 2500, 0.3, now0(), 1.2, 0.03); };
 
   function pan(node, p) {
     var c = A.ctx;

@@ -4,7 +4,24 @@
 (function (g) {
   'use strict';
   var LK = g.LK, U = LK.U, R = LK.r3d, cam = LK.cam, D = LK.D;
-  var S = LK.ship = { x: -110, y: 0, z: 12.6, L: 90, B: 15, v: 0, bob: 0, roll: 0, wl: 0, seed: 1 };
+  var S = LK.ship = { x: -110, y: 0, z: 12.6, L: 90, B: 15, v: 0, bob: 0, roll: 0, pitch: 0, yaw: 0, wl: 0, seed: 1, dir: 1, flags: 0 };
+  /* S.x は船の「いちばん下流がわのはし」（dir=1 なら船尾、dir=-1 なら船首）。
+     dir = 1：上流（+x）へ向かう。dir = -1：下流（-x）へ向かう（船をくるりと回して描く）。 */
+  S.x0 = function () { return S.x; };
+  S.x1 = function () { return S.x + S.L; };
+  S.cx = function () { return S.x + S.L * 0.5; };
+  S.bowX = function () { return S.dir > 0 ? S.x + S.L : S.x; };
+  S.sternX = function () { return S.dir > 0 ? S.x : S.x + S.L; };
+  S.setBow = function (bx) { S.x = S.dir > 0 ? bx - S.L : bx; };
+  /* 船の座標 (u, v, w) → 世界（ゆれ・かたむき・向きも入れる） */
+  S.wpos = function (u, v, w, out) {
+    var d = S.dir, du = u - S.L * 0.5;
+    out = out || [0, 0, 0];
+    out[0] = S.x + S.L * 0.5 + d * (du - v * S.yaw);
+    out[1] = S.y + S.bob + w + v * S.roll + du * S.pitch;
+    out[2] = S.z + d * (v + du * S.yaw);
+    return out;
+  };
 
   /* 船体の断面（u, 水線の半幅, 甲板の半幅, 甲板の u, 甲板の高さ） */
   var ST = [
@@ -28,7 +45,7 @@
   var BOX = ['#b5402f', '#2f62a8', '#3f8a4c', '#e08a2a', '#d9b83a', '#8f969c', '#e6e2d8', '#2c8c8f', '#a0522d', '#5a7fb8'];
 
   var col = {};
-  var cargo = [];  /* {u0,u1,v0,v1,n, cols:[]} */
+  var cargo = S.cargo = [];  /* {u0,u1,v0,v1,n, cols:[]} */
 
   /* 船ごとに色と荷物を変える */
   S.build = function (seed) {
@@ -50,15 +67,47 @@
         if (r() < 0.07) n = Math.max(1, n - 1);
         var cs = [];
         for (var k = 0; k < n; k++) cs.push(U.hex(BOX[Math.floor(r() * BOX.length)]));
-        cargo.push({ u0: bays[b][0], u1: bays[b][1], v0: v0, v1: v0 + 2.38, n: n, cols: cs, w0: 0 });
+        cargo.push({ u0: bays[b][0], u1: bays[b][1], v0: v0, v1: v0 + 2.38, n: n, cols: cs, w0: 0, row: row });
       }
     }
+    S.flags = 0; S.missing = 0;
+  };
+
+  /* 荷の一番上のコンテナを1つ落とす（side = 1 で向こうがわ、-1 で手前がわの列から）。落ちたコンテナの情報を返す */
+  S.dropTop = function (side) {
+    var best = -1, bn = 0;
+    for (var i = 0; i < cargo.length; i++) {
+      var c = cargo[i];
+      var edge = side * S.dir > 0 ? c.row === 4 : c.row === 0;
+      if (!edge || c.n < 1) continue;
+      if (c.n > bn) { bn = c.n; best = i; }
+    }
+    if (best < 0) for (i = 0; i < cargo.length; i++) if (cargo[i].n > bn && (cargo[i].row === 1 || cargo[i].row === 3)) { bn = cargo[i].n; best = i; }
+    if (best < 0) return null;
+    var cc = cargo[best], k = cc.n - 1;
+    cc.n--;
+    S.missing++;
+    var p = S.wpos((cc.u0 + cc.u1) / 2, (cc.v0 + cc.v1) / 2, 5 + k * 2.6 + 1.3);
+    return { i: best, col: cc.cols[k], x: p[0], y: p[1], z: p[2] };
+  };
+  /* 落ちたコンテナを元の場所へもどす */
+  S.restack = function (i, c) {
+    var cc = cargo[i];
+    if (!cc) return;
+    cc.cols[cc.n] = c; cc.n++;
+    S.missing = Math.max(0, S.missing - 1);
+  };
+  /* もどす先（世界の座標） */
+  S.slotPos = function (i) {
+    var cc = cargo[i];
+    return S.wpos((cc.u0 + cc.u1) / 2, (cc.v0 + cc.v1) / 2, 5 + cc.n * 2.6 + 1.3);
   };
 
   /* 船の座標 → 世界 */
-  var buf = new Float64Array(96);
+  var buf = new Float64Array(96), pw = [0, 0, 0];
   function put(i, u, v, w) {
-    buf[i * 3] = S.x + u; buf[i * 3 + 1] = S.y + S.bob + w + v * S.roll; buf[i * 3 + 2] = S.z + v;
+    S.wpos(u, v, w, pw);
+    buf[i * 3] = pw[0]; buf[i * 3 + 1] = pw[1]; buf[i * 3 + 2] = pw[2];
   }
   function nrm(n) {
     /* buf の多角形の法線（最初の3点から） */
@@ -92,7 +141,7 @@
   /* ---------- 船体 ---------- */
   var BANDS = [[-1.2, 0.9], [0.9, -0.55], [-0.55, 0]];  /* 赤い喫水帯・船体・白い線（負の値は甲板からの距離） */
   function drawHull(ctx) {
-    var clip = S.wl, i, s, k, ctr = [S.x + S.L * 0.5, S.y + 2, S.z];
+    var clip = S.wl, i, s, k, ctr = [S.cx(), S.y + 2, S.z];
     var bandCol = [col.boot, col.hull, col.stripe];
     /* 舷側 */
     for (s = -1; s <= 1; s += 2) {
@@ -120,7 +169,7 @@
       var A = ST[i], B = ST[i + 1];
       put(0, A[3], -A[2], A[4]); put(1, B[3], -B[2], B[4]); put(2, B[3], B[2], B[4]); put(3, A[3], A[2], A[4]);
       var dk = i >= 9 ? U.mix3(col.deck, [0.55, 0.56, 0.5], 0.4) : col.deck;
-      drawPoly(ctx, 4, dk, [S.x + S.L * 0.5, S.y - 20, S.z], clip);
+      drawPoly(ctx, 4, dk, [S.cx(), S.y - 20, S.z], clip);
     }
     /* 錨（いかり）と錨鎖の穴 */
     ctx.beginPath();
@@ -130,7 +179,7 @@
       put(0, p[0] - 0.9, p[1] + s * 0.05, 6.6); put(1, p[0] + 0.5, p[1] + s * 0.05, 6.9);
       put(2, q[0] + 2.2, q[1] * 0.98 + s * 0.06, 4.9); put(3, q[0] + 1.0, q[1] * 0.98 + s * 0.06, 4.7);
       nrm(4);
-      if (R.facing(0, 0, s, buf[0], buf[1], buf[2])) ok = R.path(ctx, buf, 4) || ok;
+      if (R.facing(0, 0, s * S.dir, buf[0], buf[1], buf[2])) ok = R.path(ctx, buf, 4) || ok;
     }
     if (ok) { ctx.fillStyle = 'rgba(20,22,26,0.85)'; ctx.fill(); }
   }
@@ -150,9 +199,10 @@
       var F = BF[f];
       var p = corner(F[0][0], u0, u1, v0, v1, w0, w1);
       put(0, p[0], p[1], p[2]);
-      if (!R.facing(F[1], F[2], F[3], buf[0], buf[1], buf[2])) continue;
+      var d = S.dir;
+      if (!R.facing(d * F[1], F[2], d * F[3], buf[0], buf[1], buf[2])) continue;
       for (var k = 0; k < 4; k++) { var q = corner(F[0][k], u0, u1, v0, v1, w0, w1); put(k, q[0], q[1], q[2]); }
-      R.fillS(ctx, buf, 4, R.shade(cols ? cols[f] || c : c, R.lit(F[1], F[2], F[3])), S.wl);
+      R.fillS(ctx, buf, 4, R.shade(cols ? cols[f] || c : c, R.lit(d * F[1], F[2], d * F[3])), S.wl);
       if (onFace) onFace(ctx, f, u0, u1, v0, v1, w0, w1);
     }
   }
@@ -207,15 +257,41 @@
     var i, c;
     for (i = 0; i < cargo.length; i++) {
       c = cargo[i];
-      parts.push({ d: R.depth(S.x + (c.u0 + c.u1) / 2, S.y + 7, S.z + (c.v0 + c.v1) / 2), c: c });
+      S.wpos((c.u0 + c.u1) / 2, (c.v0 + c.v1) / 2, 7, pw);
+      parts.push({ d: R.depth(pw[0], pw[1], pw[2]), c: c });
     }
-    parts.push({ d: R.depth(S.x + 10, S.y + 10, S.z), sup: true });
+    S.wpos(10, 0, 10, pw);
+    parts.push({ d: R.depth(pw[0], pw[1], pw[2]), sup: true });
     parts.sort(function (a, b) { return b.d - a.d; });
     for (i = 0; i < parts.length; i++) {
       if (parts[i].sup) drawSuper(ctx);
       else drawStack(ctx, parts[i].c);
     }
+    if (S.flags > 0.01 && !R.lo) drawFlags(ctx);
   };
+
+  /* 満艦飾（大成功のとき）：船首のマスト → 船橋のマスト → 船尾に、色とりどりの小旗 */
+  var FLAGC = ['#e8433a', '#f2c21b', '#2f8fe0', '#3fb35a', '#f07a1e', '#ffffff', '#b44fd0'];
+  var fa = [0, 0, 0], fb = [0, 0, 0];
+  function drawFlags(ctx) {
+    var k = S.flags, lines = [[84, 0, 8.5 + 6.5 * k, 11.5, 0, 17 + 5.5 * k], [11.5, 0, 17 + 5.5 * k, 0.5, 0, 6.5]];
+    var n = 0;
+    ctx.lineWidth = Math.max(0.6, cam.f / 2000);
+    for (var L = 0; L < 2; L++) {
+      var a = lines[L], cnt = L ? 7 : 24;
+      ctx.beginPath();
+      S.wpos(a[0], a[1], a[2], fa); S.wpos(a[3], a[4], a[5], fb);
+      R.line(ctx, fa[0], fa[1], fa[2], fb[0], fb[1], fb[2]);
+      ctx.strokeStyle = 'rgba(60,60,60,0.7)'; ctx.stroke();
+      for (var i = 1; i < cnt; i++) {
+        var t = i / cnt, sag = Math.sin(Math.PI * t) * 1.4;
+        var u = U.lerp(a[0], a[3], t), w = U.lerp(a[2], a[5], t) - sag;
+        var flap = 0.25 * Math.sin(S.t * 6 + i);
+        put(0, u - 0.55, 0, w); put(1, u + 0.55, 0, w); put(2, u + flap, 0.15, w - 1.2 * k);
+        R.fill(ctx, buf, 3, FLAGC[(n++) % FLAGC.length]);
+      }
+    }
+  }
 
   function drawStack(ctx, c) {
     var w = 5.0;
@@ -234,7 +310,7 @@
       for (var f = 0; f < 4; f++) {
         var F = BF[f], p = corner(F[0][0], c.u0, c.u1, c.v0, c.v1, a, a + 2.56);
         put(0, p[0], p[1], p[2]);
-        if (R.facing(F[1], F[2], F[3], buf[0], buf[1], buf[2])) ribs(ctx, f, c.u0, c.u1, c.v0, c.v1, a, a + 2.56);
+        if (R.facing(S.dir * F[1], F[2], S.dir * F[3], buf[0], buf[1], buf[2])) ribs(ctx, f, c.u0, c.u1, c.v0, c.v1, a, a + 2.56);
       }
     }
     ctx.strokeStyle = 'rgba(0,0,0,0.16)'; ctx.lineWidth = Math.max(0.6, cam.f / 2200); ctx.stroke();
@@ -276,15 +352,16 @@
       var a = [];
       for (var k = 0; k < 4; k++) {
         var c = corner(F[f][k], u0, u1, v0, v1, w0, w1);
-        a.push(S.x + c[0], S.y + S.bob + c[2], S.z + c[1]);
+        S.wpos(c[0], c[1], c[2], pw);
+        a.push(pw[0], pw[1], pw[2]);
       }
       out.push(a);
     }
   }
   S.shadowShapes = function () {
     var out = [], deck = [], i;
-    for (i = 0; i < ST.length; i++) deck.push(S.x + ST[i][3], S.y + S.bob + ST[i][4], S.z - ST[i][2]);
-    for (i = ST.length - 1; i >= 0; i--) deck.push(S.x + ST[i][3], S.y + S.bob + ST[i][4], S.z + ST[i][2]);
+    for (i = 0; i < ST.length; i++) { S.wpos(ST[i][3], -ST[i][2], ST[i][4], pw); deck.push(pw[0], pw[1], pw[2]); }
+    for (i = ST.length - 1; i >= 0; i--) { S.wpos(ST[i][3], ST[i][2], ST[i][4], pw); deck.push(pw[0], pw[1], pw[2]); }
     out.push(deck);
     var top = 5;
     for (i = 0; i < cargo.length; i++) top = Math.max(top, 5 + cargo[i].n * 2.6);
@@ -295,7 +372,7 @@
   };
 
   /* 煙突の口の位置（世界） */
-  S.funnelTop = function () { return [S.x + 2.2, S.y + S.bob + 21.2, S.z]; };
+  S.funnelTop = function () { return S.wpos(2.2, 0, 21.2); };
 
   /* ---------- けむり（煙突から）と、汽笛の白い湯気 ---------- */
   var smoke = [], smokeSp = null, sr = U.rng(5);
@@ -305,22 +382,27 @@
     gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
   }
-  S.puff = function (n, white) {
+  /* white：汽笛の白い湯気。gray：調子が悪いときのぷすぷす（うすい灰色の輪） */
+  S.puff = function (n, white, gray) {
+    var d = S.dir;
     for (var i = 0; i < n; i++) {
       var f = S.funnelTop();
-      if (white) smoke.push({ x: f[0] + 4.4, y: f[1] - 1.5, z: f[2] - 0.6 + sr() * 1.2, vx: 0.6 + sr(), vy: 2.5 + sr() * 1.5, vz: -0.3 + sr() * 0.6, r: 0.4, gr: 1.3, t: 0, life: 1.6 + sr() * 0.6, a: 0.85, c: 1 });
+      if (white) smoke.push({ x: f[0] + d * 4.4, y: f[1] - 1.5, z: f[2] - 0.6 + sr() * 1.2, vx: d * (0.6 + sr()), vy: 2.5 + sr() * 1.5, vz: -0.3 + sr() * 0.6, r: 0.4, gr: 1.3, t: 0, life: 1.6 + sr() * 0.6, a: 0.85, c: 1 });
+      else if (gray) smoke.push({ x: f[0] + (sr() - 0.5), y: f[1], z: f[2] + (sr() - 0.5), vx: (sr() - 0.5) * 0.6, vy: 3 + sr(), vz: (sr() - 0.5) * 0.6, r: 1.2, gr: 1.6, t: 0, life: 3 + sr(), a: 0.75, c: 2 });
       else smoke.push({ x: f[0] + (sr() - 0.5), y: f[1], z: f[2] + (sr() - 0.5), vx: -0.9 + sr() * 0.4, vy: 2.2 + sr(), vz: 0.7 + sr() * 0.4, r: 0.9, gr: 0.9, t: 0, life: 5 + sr() * 2, a: 0.32, c: 0 });
     }
   };
   var smokeT = 0;
+  S.t = 0;
   S.update = function (dt) {
+    S.t += dt;
     var load = Math.min(1, Math.abs(S.v) / 4 + Math.abs(S.acc || 0) * 0.6);
     smokeT -= dt * (0.6 + 3.5 * load);
     if (smokeT < 0) { smokeT = 1; S.puff(1); }
     for (var i = smoke.length - 1; i >= 0; i--) {
       var p = smoke[i]; p.t += dt;
       if (p.t > p.life) { smoke.splice(i, 1); continue; }
-      p.x += (p.vx + S.v * (p.c ? 1 : 0.6) * Math.max(0, 1 - p.t)) * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      p.x += (p.vx + S.v * (p.c === 1 ? 1 : 0.6) * Math.max(0, 1 - p.t)) * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       p.vy *= Math.exp(-0.25 * dt); p.r += p.gr * dt;
     }
     if (smoke.length > 120) smoke.splice(0, smoke.length - 120);
@@ -333,8 +415,14 @@
       cam.proj(p.x, p.y, p.z, stmp);
       if (stmp.z < 2) continue;
       var r = p.r * stmp.s, u = p.t / p.life;
+      if (p.c === 2) {
+        /* ぷすぷす：灰色のわっか */
+        ctx.globalAlpha = p.a * Math.min(1, p.t * 4) * (1 - u);
+        ctx.strokeStyle = '#8c9094'; ctx.lineWidth = Math.max(1.5, r * 0.35);
+        ctx.beginPath(); ctx.ellipse(stmp.sx, stmp.sy, r * 0.8, r * 0.5, 0, 0, U.TAU); ctx.stroke();
+        continue;
+      }
       ctx.globalAlpha = p.a * Math.min(1, p.t * 4) * (1 - u) * (p.c ? 1 : 0.9);
-      if (!p.c) { ctx.filter = 'none'; }
       ctx.drawImage(smokeSp, stmp.sx - r, stmp.sy - r, r * 2, r * 2);
     }
     ctx.globalAlpha = 1;

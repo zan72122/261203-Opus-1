@@ -79,9 +79,12 @@
     band(ctx, 0, Lc, Math.max(h, yU + 0.5), yT, C.concrete, k);
     /* 水がひいたばかりの壁は、しばらくぬれて光る */
     if (W.wetA > 0.02 && h < yU - 0.3) { ctx.globalAlpha = 0.5 * W.wetA; band(ctx, 0, Lc, h, yU - 0.2, [0.2, 0.24, 0.24], 1); ctx.globalAlpha = 1; }
-    /* 上の運河 */
-    band(ctx, Lc, 2400, lv[2], yU + 0.5, C.stain, k);
-    band(ctx, Lc, 2400, Math.max(lv[2], yU + 0.5), yT, C.concrete, k);
+    /* 上の運河（水がへると、いつもは水の中のぬれた壁が見える） */
+    var h2 = lv[2];
+    band(ctx, Lc, 2400, h2, Math.min(yU - 0.2, D.upBot + 1.4), C.algae, k);
+    band(ctx, Lc, 2400, Math.max(h2, D.upBot + 1.4), yU - 0.2, C.wet, k);
+    band(ctx, Lc, 2400, Math.max(h2, yU - 0.2), yU + 0.5, C.stain, k);
+    band(ctx, Lc, 2400, Math.max(h2, yU + 0.5), yT, C.concrete, k);
     if (!R.lo) W.drawWallDetail(ctx, lv);
   };
 
@@ -132,13 +135,16 @@
 
   /* ---------- 合掌門（扉2枚） ----------
      open = 0 で閉じる（V の先が上流）、1 で壁のくぼみにおさまる */
-  function Gate(xh, bot) { this.xh = xh; this.bot = bot; this.open = 0; }
+  function Gate(xh, bot) { this.xh = xh; this.bot = bot; this.open = 0; this.bent = 0; this.wob = 0; }
   D.gates = { low: new Gate(0, D.lowBot), up: new Gate(D.Lc, D.upBot) };
 
   /* 扉の8つの角。side = 0 手前の扉（蝶番 z=0）、1 向こうの扉（蝶番 z=Wc） */
   var gbuf = new Float64Array(24);
   Gate.prototype.corners = function (side) {
     var beta = (1 - this.open) * (Math.PI * 0.5 - D.alpha);
+    /* ぶつかって曲がった扉は少しずれて、ゆれる */
+    if (side === 0) beta -= this.bent * 0.12;
+    if (this.wob > 0.01) beta += this.wob * 0.03 * Math.sin((LK.game ? LK.game.t : 0) * 24 + side * 2);
     var s = side ? -1 : 1, zh = side ? D.Wc : 0;
     var dx = Math.cos(beta), dz = Math.sin(beta) * s;     /* 扉の向き */
     var nx = Math.sin(beta), nz = -Math.cos(beta) * s;      /* 厚みの向き（開くとかべの中へ） */
