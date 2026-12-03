@@ -95,6 +95,12 @@
     if (land !== 'lamp') {
       if (r > 7.0 && r < 8.1 && Math.random() < 0.45 && Math.abs(ang) < 1.05) { land = 'fence'; r = 7.5; ly = 0.9; }
       else r = U.clamp(r, 6.75, 8.3);
+      /* 運転台やオルガンの下に落ちないように、少しまんなかへ寄せる */
+      for (var tries = 0; tries < 6; tries++) {
+        cam.proj(Math.sin(ang) * r, ly, Math.cos(ang) * r, Q);
+        if (!underControls(Q.x, Q.y - 0.2 * Q.s)) break;
+        ang *= 0.8; if (land === 'ground') r = Math.max(6.75, r - 0.2);
+      }
       lx = Math.sin(ang) * r; lz = Math.cos(ang) * r;
     }
     it.st = 'fly'; it.p0 = { x: p.x, y: p.y, z: p.z }; it.p1 = { x: lx, y: ly, z: lz }; it.u = 0;
@@ -102,6 +108,12 @@
     it.spinR = (Math.random() - 0.5) * 14; it.land = land;
     sfx('whoosh');
     hereFind('fly', p);
+  }
+  function underControls(x, y) {
+    var S = LY.S, st = LY.stand, o = LY.organ;
+    if (x > st.x - 110 * S && x < st.x + 150 * S && y > st.y - 240 * S) return true;
+    if (x > o.x - 120 * S && x < o.x + 120 * S && y > o.y - 200 * S) return true;
+    return false;
   }
   /* その場でぽとっと床に落ちる（ゆさぶり） */
   function dropFloor(it) {
@@ -453,9 +465,22 @@
   function hitTest(x, y) {
     var S = LY.S, i, best = null, bd = 1e9;
     var M = LY.medal;
-    if (y < M.y + M.dy * 1.5 && x < M.x + M.dx * (M.per + 0.5)) return { type: 'medal' };
+    if (y < M.y + M.dy * 1.5 && x < M.x + M.dx * (M.per + 0.5)) {
+      var mi = -1, md = 1e9, mo = {};
+      for (var q = 0; q < IDS.length; q++) { LY.medalPos(q, mo); var dd = Math.hypot(x - mo.x, y - mo.y); if (dd < md) { md = dd; mi = q; } }
+      return { type: 'medal', id: mi >= 0 && md < M.dx ? IDS[mi] : null };
+    }
     /* こわれているときは、直す場所の合図のまわりを先に */
     if (G.broken) for (var sk in spots) { var sp = spots[sk]; if (sk !== 'flag' && Math.hypot(x - sp.x, y - sp.y) < sp.r * 1.3) return { type: 'repair', what: sk }; }
+    /* 落ちている小物（近いもの） */
+    var bi = null, bdd = 1e9;
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.st === 'on' || it.st === 'ret' || it.st === 'fly' || it.st === 'fall' || it.sx < -900) continue;
+      var r = Math.max(40 * S, 0.45 * it.ss), d = Math.hypot(x - it.sx, y - it.sy);
+      if (d < r && d < bdd) { bdd = d; bi = it; }
+    }
+    if (bi) return { type: 'item', it: bi };
     function cand(type, cx, cy, r) { var d = Math.hypot(x - cx, y - cy) / r; if (d < 1 && d < bd) { bd = d; best = { type: type }; } }
     cand('bell', LY.bell.x, LY.bell.y - 12 * S, 44 * S);
     var kn = LY.knob(CT.leverA, KNB);
@@ -471,15 +496,6 @@
     if (x > st.x - 92 * S && x < st.x + 92 * S && y > st.y - 112 * S && y < st.y + 8 * S) return { type: Math.hypot(x - LY.brake.x, y - LY.brake.y) < Math.hypot(x - LY.dir.x, y - LY.dir.y) ? 'brake' : 'dir' };
     var o = LY.organ;
     if (x > o.x - 108 * S && x < o.x + 108 * S && y > o.y - 185 * S && y < o.y + 10 * S) return { type: 'organ' };
-    /* 落ちている小物（近いもの） */
-    var bi = null, bdd = 1e9;
-    for (i = 0; i < items.length; i++) {
-      var it = items[i];
-      if (it.st === 'on' || it.st === 'ret' || it.st === 'fly' || it.st === 'fall' || it.sx < -900) continue;
-      var r = Math.max(46 * S, 0.5 * it.ss), d = Math.hypot(x - it.sx, y - it.sy);
-      if (d < r && d < bdd) { bdd = d; bi = it; }
-    }
-    if (bi) return { type: 'item', it: bi };
     if (flagIt && flagIt.st === 'ground' && Math.hypot(x - flagIt.sx, y - flagIt.sy) < Math.max(50 * S, 0.6 * flagIt.ss)) return { type: 'flag' };
     if (G.broken && inCarousel(x, y)) { var w = nearestSpot(x, y); if (w) return { type: 'repair', what: w }; }
     if (C.topX !== undefined && Math.hypot(x - C.topX, (y - C.topY) * 0.85) < Math.max(64 * S, 1.5 * C.topS)) return { type: 'top' };
@@ -502,6 +518,7 @@
     if (hit.type !== 'medal') G.ring(x, y);
     var h;
     switch (hit.type) {
+      case 'medal': if (hit.id && found[hit.id]) { medalPop[hit.id] = 1; sfx('found'); } break;
       case 'bell': G.bellTap(); break;
       case 'lever': G.leverTap(); break;
       case 'brake': CT.brakeDown = true; sfx('brakePress'); break;
@@ -793,7 +810,28 @@
     } else if (stopped && G.phase === 'rest' && G.phT > 4) PR.hintRing(ctx, LY.knob(CT.leverA, KNB).x, KNB.y, 42 * S, 0.6, t);
     drawMedals(ctx, t);
   };
+  /* メダルは描きおき（見つけたときと画面の大きさが変わったときだけ描きなおす） */
+  var medC = null, medKey = '';
   function drawMedals(ctx, t) {
+    var M = LY.medal, i, o = {}, popping = false;
+    for (var pk in medalPop) popping = true;
+    var key = Object.keys(found).length + ':' + V.W + 'x' + V.H + ':' + V.dpr.toFixed(2);
+    if (!popping) {
+      var cw = Math.ceil((M.x + M.dx * (M.per + 1)) * V.dpr), ch = Math.ceil((M.y + M.dy * 2 + M.r) * V.dpr);
+      if (!medC || key !== medKey) {
+        medC = medC || U.canvas(cw, ch);
+        if (medC.width !== cw || medC.height !== ch) { medC.width = cw; medC.height = ch; }
+        var mx = medC.getContext('2d');
+        mx.setTransform(1, 0, 0, 1, 0, 0); mx.clearRect(0, 0, cw, ch);
+        mx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+        medalsTo(mx, t);
+        medKey = key;
+      }
+      ctx.drawImage(medC, 0, 0, medC.width / V.dpr, medC.height / V.dpr);
+    } else medalsTo(ctx, t);
+    drawFlights(ctx);
+  }
+  function medalsTo(ctx, t) {
     var M = LY.medal, i, o = {};
     for (i = 0; i < IDS.length; i++) {
       LY.medalPos(i, o);
@@ -809,6 +847,9 @@
       PR.glyph(ctx, id, o.x, o.y, r * 0.95);
       if (pop > 0) PR.glowAt(ctx, GL.warm, o.x, o.y, r * 4, pop);
     }
+  }
+  function drawFlights(ctx) {
+    var i, o = {};
     /* 見つけたしるしの星がメダルへ飛ぶ */
     for (i = 0; i < flights.length; i++) {
       var f = flights[i], u = U.easeInOut(Math.min(1, f.t / 1.0));
