@@ -256,7 +256,8 @@
   D.bakeAll = function () { for (var k = 0; k < keys.length; k++) shade(keys[k], 1e9); };
 
   /* ---------- スリット・シャッター ---------- */
-  var st = { gamma: 75 * U.D2R, beta: 0, alt: 0, red: 0, lamp: 0, win: 0, S: 0 };
+  /* tilt：ぶつかって筒がかたむいた量、wob：筒のゆれ、shake：建物のゆれ（ぶつかったとき） */
+  var st = { gamma: 75 * U.D2R, beta: 0, alt: 0, red: 0, lamp: 0, win: 0, S: 0, tilt: 0, wob: 0, shake: 0, t: 0 };
   D.state = st;
 
   /* 球面上の点：スリットの横の位置 q（-h..h）と、根もとから天頂をこえる角 β */
@@ -391,7 +392,8 @@
 
   D.scope = { tx: 0, ty: 0 };   /* 筒の先の画面の位置（音や光の目安） */
   function drawScope(ctx, lt) {
-    var gm = st.gamma, A = st.alt;
+    var tt = st.t, wb = st.wob;
+    var gm = st.gamma + st.tilt * 0.55 + wb * 0.05 * Math.sin(tt * 17.3), A = st.alt - st.tilt * 0.4 + wb * 0.06 * Math.sin(tt * 23.1 + 1);
     var hx = Math.sin(gm), hz = -Math.cos(gm);
     var d = v3(Math.cos(A) * hx, Math.sin(A), Math.cos(A) * hz);
     var ax = v3(Math.cos(gm), 0, Math.sin(gm));
@@ -462,6 +464,9 @@
     if (!keys[kb].done) f = 0;
     if (!keys[ka].done) { ka = 0; f = 0; }
     var ix = LX(BX0), iy = L.Y0 - BY1 * R, iw = (BX1 - BX0) * R, ih = (BY1 - BY0) * R;
+    /* ぶつかったときは、建物が少しゆれる */
+    ctx.save();
+    if (st.shake > 0.003) ctx.translate(st.shake * 0.025 * R * Math.sin(t * 47), st.shake * 0.006 * R * Math.sin(t * 61));
     ctx.drawImage(keys[ka].cv, ix, iy, iw, ih);
     if (f > 0.003) { ctx.globalAlpha = f; ctx.drawImage(keys[kb].cv, ix, iy, iw, ih); ctx.globalAlpha = 1; }
 
@@ -543,6 +548,7 @@
 
     /* 4. 夜の明かり：ドアの上のランプと、小さな窓 */
     drawLamps(ctx, p, t, lt);
+    ctx.restore();
     /* 5. 建物の足もとをかくす、手前の草のふくらみ */
     drawMound(ctx, p, t);
   };
@@ -680,5 +686,39 @@
     return Math.sqrt(dx * dx + dy * dy * 0.8) < (k || 1.75);
   };
   D._region = function (a, b, c, d, e, f) { return region(a, b, c, d, e, f); };
+
+  /* 望遠鏡の根もと（画面の座標、いまのカメラで） */
+  D.base = function () { return { x: cam.tx(L.X0, 1), y: cam.ty(L.Y0 - 0.1 * CA * L.rW, 1) }; };
+  /* 画面の点 (sx,sy) へ筒を向けるための、ドームの向き gm と筒の高さ A（画面の上で、筒の線がその点へ向かう） */
+  function screenAng(gm, A, down) {
+    var dx = Math.cos(A) * Math.sin(gm), dy = Math.sin(A) * CA - Math.cos(A) * Math.cos(gm) * SA;
+    return down ? Math.atan2(dx, -dy) : Math.atan2(dx, dy);
+  }
+  D.solveAim = function (sx, sy) {
+    var b = D.base(), vx = sx - b.x, vy = b.y - sy;
+    var th = Math.atan2(vx, vy), ath = Math.abs(th) / U.D2R, A, down = false, goal = th;
+    if (ath <= 100) A = Math.max(-9, (90 - ath) * 0.8) * U.D2R;
+    else { A = (-12 - (ath - 100) / 80 * 6) * U.D2R; down = true; goal = Math.atan2(vx, -vy); }
+    var lo = -80 * U.D2R, hi = 80 * U.D2R;
+    for (var i = 0; i < 26; i++) {
+      var m = (lo + hi) / 2;
+      if (screenAng(m, A, down) < goal) lo = m; else hi = m;
+    }
+    return { gm: (lo + hi) / 2, alt: A };
+  };
+  /* シャッターの開きぐあいで、筒が動ける高さの範囲 */
+  D.altLimits = function () {
+    var b = st.beta;
+    return { lo: b > 12 * U.D2R ? -22 * U.D2R : -0.02, hi: b > 16 * U.D2R ? b - 14 * U.D2R : 0.03 };
+  };
+  /* 層1の座標：スリットの開いたふち（ほこり・湯気の出る所）、ランプ、ドア、筒の先 */
+  D.slitTop = function () {
+    var b = Math.max(0.25, st.beta);
+    slitP(0, b, 1.0, P1);
+    return { x: LX(P1.x), y: L.Y0 - D.sy(P1.y, P1.z) * L.rW };
+  };
+  D.lampPos = function () { var ph = DOOR; return { x: LX(Math.sin(ph) * 0.975), y: LY(-0.33, -Math.cos(ph) * 0.975) }; };
+  D.doorPos = function () { var ph = DOOR; return { x: LX(Math.sin(ph) * 0.955), y: LY(-0.72, -Math.cos(ph) * 0.955), w: DOORW * 0.955 * L.rW, h: 0.32 * L.rW }; };
+  D.tubeTip = function () { return { x: D.scope.tx, y: D.scope.ty }; };
   D.redraw = function () { for (var k = 0; k < keys.length; k++) keys[k].done = false; };
 })(window);
