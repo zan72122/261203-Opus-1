@@ -84,6 +84,9 @@
       var tg = PR.targets[i];
       if (tg.st === 'up' || tg.st === 'flip') {
         if (y < tg.hy + tg.r * 2 + 0.25 && near2(x, z, tg.x, tg.z, tg.r + 0.4, 0.9)) { mark(tg, pw, fog); return true; }
+      } else if (tg.st === 'down' && !fog && pw >= 1.15) {
+        /* 倒れた的に強い水を当てつづけると、台ごと転がっていく */
+        if (y < 0.9 && near2(x, z, tg.x + 0.6, tg.z, 1.3, 0.9)) { mark(tg, pw, fog); return true; }
       }
     }
     /* 看板 */
@@ -246,6 +249,11 @@
       }
     } else if (t.st === 'down') {
       t.flag = Math.min(1, t.flag + dt * 2.5);
+      if (t.hitT > 0) {
+        t.hitT -= dt;
+        t.knock += dt * (t.hitPw >= 1.45 ? 1.1 : 0.5);
+        if (t.knock >= 1) { t.st = 'knock'; t.knockA = 0.3; t.fixN = 0; t.flag = 0; if (A().thud) A().thud(0.8); dust(t.x + 0.8, t.z, 4); G().rec('knock', 0, t.x, 1, t.z); }
+      }
       if (t.grade === 1) t.bounce = (t.bounce || 0) + dt;
     } else if (t.st === 'knock') {
       /* 直しかけ（1 回さわった）なら、少し起きたまま待つ */
