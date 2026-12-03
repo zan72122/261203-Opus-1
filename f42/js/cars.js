@@ -50,6 +50,9 @@
   D.kinds.car = function (ctx, tr, ci) {
     pi = 0;
     o = TR.at(tr.carS(ci), F);
+    /* ぽよん（バンパーでぶつかった）・こぶで浮く */
+    var bz = tr.bounce * 0.35 * Math.abs(Math.sin(tr.bounce * 14 + ci * 0.7)) + tr.float * 0.06;
+    if (bz) { o.p[0] += o.u[0] * bz; o.p[1] += o.u[1] * bz; o.p[2] += o.u[2] * bz; }
     var cx = cam.x - o.p[0], cy = cam.y - o.p[1], cz = cam.z - o.p[2];
     var la = cx * o.t[0] + cy * o.t[1] + cz * o.t[2], lb = cx * o.s[0] + cy * o.s[1] + cz * o.s[2], lc = cx * o.u[0] + cy * o.u[1] + cz * o.u[2];
     var near = lb > 0 ? 1 : -1, lead = ci === 0, pal = tr.pal;
@@ -66,6 +69,7 @@
       /* 遠いとき：かんたんに */
       poly(ctx, [P(-HL, near * HW, C0), P(HL + nose, near * HW, C0), P(HL, near * HW, C1), P(-HL, near * HW, C1)], bodyNear);
       for (var r0 = 0; r0 < 2; r0++) disc(ctx, P(r0 ? -0.45 : 0.45, 0, 1.45), 0.2 * k, shade('#c9a080', 1, fogT));
+      if (tr.cargo.length && JC.items) JC.items.drawOnCar(ctx, tr, ci, P, Math.max(k, 9));
       return;
     }
 
@@ -102,6 +106,7 @@
     /* ふちのつや */
     line(ctx, P(-HL, bn, C1), P(HL, bn, C1), 0.06 * k, shade(pal.body, Math.min(1.5, sideK * 1.35), fogT));
     if (below) chassis(ctx, near, k, fogT, lead);
+    if (tr.cargo.length && JC.items) JC.items.drawOnCar(ctx, tr, ci, P, k);
   };
 
   function chassis(ctx, near, k, fogT, lead) {
@@ -143,9 +148,9 @@
   }
 
   function rider(ctx, rd, a, b, k, la, fogT, tr) {
-    var kid = rd.kid, sh = kid ? 1.12 : 1.3, hr = kid ? 0.1 : 0.115;
+    var kid = rd.kid, sh = (kid ? 1.12 : 1.3) + tr.float * 0.12, hr = kid ? 0.1 : 0.115;
     var shirt = shade(rd.shirt, 1, fogT), skin = shade(rd.skin, 1, fogT), hair = shade(rd.cap || rd.hair, 1, fogT);
-    var t = tr.rideT || 0;
+    var t = tr.rideT || 0, gt = JC.game ? JC.game.t : 0;
     /* 胴 */
     line(ctx, P(a, b, 0.92), P(a, b, sh - 0.08), (kid ? 0.3 : 0.38) * k, shirt);
     /* 腕：手をあげる */
@@ -160,11 +165,20 @@
       }
     }
     /* 安全バー（肩の上から） */
-    line(ctx, P(a - 0.1, b, sh + 0.1), P(a + 0.12, b, 0.96), 0.13 * k, shade('#1c1e22', 1, fogT));
-    /* 頭：うしろから見ると髪、前から見ると顔 */
-    var hc = P(a, b, sh + (kid ? 0.17 : 0.2));
-    var hp = P(a - 0.025, b, sh + (kid ? 0.185 : 0.215)), fc = P(a + 0.035, b, sh + (kid ? 0.16 : 0.19));
-    if (la > a) { disc(ctx, hp, hr * k, hair); disc(ctx, fc, hr * 0.9 * k, skin); if (rd.longHair) disc(ctx, P(a - 0.07, b, sh + 0.12), hr * 0.75 * k, hair); }
-    else { disc(ctx, fc, hr * 0.9 * k, skin); if (rd.longHair) disc(ctx, P(a - 0.07, b, sh + 0.12), hr * 0.75 * k, hair); disc(ctx, hp, hr * k, hair); }
+    line(ctx, P(a - 0.1, b, sh + 0.1 - tr.float * 0.1), P(a + 0.12, b, 0.96), 0.13 * k, shade('#1c1e22', 1, fogT));
+    /* 頭：うしろへ走るときは、うしろを向く。急ブレーキで前へ、ねむいと横へ、ぐるぐるで回る */
+    var dir = tr.look > 0.5 ? -1 : 1;
+    var ha = a + tr.lean * 0.12 + tr.dizzy * 0.04 * Math.cos(gt * 6 + rd.ph);
+    var hb = b + tr.sleepy * 0.06 * (b > 0 ? 1 : -1) + tr.dizzy * 0.04 * Math.sin(gt * 6 + rd.ph);
+    var hz = sh + (kid ? 0.17 : 0.2) - tr.sleepy * 0.04;
+    var hp = P(ha - 0.025 * dir, hb, hz + 0.015), fc = P(ha + 0.035 * dir, hb, hz - 0.01);
+    var front = (la - a) * dir > 0;
+    if (front) { disc(ctx, hp, hr * k, hair); disc(ctx, fc, hr * 0.9 * k, skin); if (rd.longHair) disc(ctx, P(ha - 0.07 * dir, hb, hz - 0.08), hr * 0.75 * k, hair); }
+    else { disc(ctx, fc, hr * 0.9 * k, skin); if (rd.longHair) disc(ctx, P(ha - 0.07 * dir, hb, hz - 0.08), hr * 0.75 * k, hair); disc(ctx, hp, hr * k, hair); }
+    /* ものすごく速く走ったあと：髪がつんつん */
+    if (tr.hair > 0.3 && !rd.cap && hr * k > 3) {
+      var hcol = shade(rd.hair, 1, fogT);
+      for (var j = -1; j <= 1; j++) line(ctx, P(ha - 0.02 * dir, hb + j * 0.05, hz + 0.08), P(ha - 0.1 * dir * tr.hair, hb + j * 0.09, hz + 0.08 + 0.13 * tr.hair), 0.035 * k, hcol);
+    }
   }
 })(window);

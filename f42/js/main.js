@@ -11,6 +11,7 @@
   TR.build();
   D.initTrack();
   SC.init();
+  JC.items.init();
   G.init();
   JC.bootMs = g.performance.now() - t0;
 
@@ -20,9 +21,9 @@
   function step(dt) {
     G.update(dt);
     SC.t = G.t;
-    D.chainPhase = (D.chainPhase + JC.trainCfg.chain * dt * (anyChain() ? 1 : 0)) % 1000;
+    D.chainPhase = (D.chainPhase + G.chainSpeed() * dt * (anyChain() ? 1 : 0) + 1000) % 1000;
   }
-  function anyChain() { for (var i = 0; i < G.trains.length; i++) if (G.trains[i].chainOn && G.trains[i].v < 4) return true; return false; }
+  function anyChain() { for (var i = 0; i < G.trains.length; i++) if (G.trains[i].chainOn && G.trains[i].state === 'run') return true; return false; }
   if (skip > 0) for (var s = 0; s < skip * 60; s++) step(1 / 60);
 
   function render() {
@@ -30,6 +31,7 @@
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     SC.drawSky(ctx);
+    JC.fx.drawSky(ctx);
     SC.drawFar(ctx);
     SC.drawGround(ctx);
     SC.drawShadows(ctx);
@@ -41,9 +43,15 @@
     D.pushSupports();
     SC.push(D);
     for (var i = 0; i < G.trains.length; i++) D.pushTrain(G.trains[i]);
+    JC.items.push(D);
+    JC.fx.push(D);
     D.flush(ctx);
+    JC.fx.drawOverlay(ctx);
+    JC.items.drawOverlay(ctx);
     drawUI();
+    JC.ui.draw(ctx, uiDt);
   }
+  var uiDt = 1 / 60;
   for (var k in SC.kinds) D.kinds[k] = SC.kinds[k];
 
   /* 合図（文字は使わない） */
@@ -67,16 +75,27 @@
     }
   }
 
-  /* ---------- 入力 ---------- */
+  /* ---------- 入力：ボタン（押す・長押し）、かご、景色 ---------- */
   function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  var held = {};
+  function down(x, y, id) {
+    var h = JC.ui.hit(x, y);
+    if (h && h.type === 'btn') { held[id] = h.b; G.press(h.b); }
+    else if (h && h.type === 'slot') JC.items.slotTap(h.i);
+    else if (!h) G.tap(x, y);
+  }
+  function up(id) { if (held[id]) { G.release(held[id]); delete held[id]; } }
+  JC.input = { down: down, up: up };
   canvas.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     JC.audio.unlock();
     var p = pos(e);
-    G.tap(p.x, p.y);
+    down(p.x, p.y, e.pointerId);
   }, { passive: false });
   document.addEventListener('touchend', function () { JC.audio.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { JC.audio.unlock(); });
+  g.addEventListener('pointerup', function (e) { JC.audio.unlock(); up(e.pointerId); });
+  g.addEventListener('pointercancel', function (e) { up(e.pointerId); });
+  g.addEventListener('blur', function () { for (var k in held) up(k); });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
@@ -103,11 +122,16 @@
     else lastAdapt = now;
   }
 
-  var atT = 0;
+  /* 確認用：でたらめに操作する（?autotap=1 / fast） */
+  var atT = 0, atHold = null;
   function autoTap(dt) {
     atT -= dt; if (atT > 0) return;
     atT = autotap === 'fast' ? 0.3 : 1.3;
-    G.tap(Math.random() * V.W, Math.random() * V.H);
+    if (atHold) { up('auto'); atHold = null; }
+    var L = JC.ui.layout(), r = Math.random();
+    if (r < 0.45) { var bs = ['go', 'stop', 'rev', 'go']; var B = L.btn[bs[Math.floor(Math.random() * 4)]]; down(B.x, B.y, 'auto'); atHold = Math.random() < 0.3; if (!atHold) up('auto'); }
+    else if (r < 0.6) { var S = L.slots[Math.floor(Math.random() * 4)]; down(S.x, S.y, 'auto2'); }
+    else down(Math.random() * V.W, Math.random() * V.H, 'auto3');
   }
 
   var last = 0;
@@ -115,7 +139,7 @@
   function frame(now) {
     g.requestAnimationFrame(frame);
     if (!last) last = now;
-    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    var dt = Math.min(0.05, (now - last) / 1000); last = now; uiDt = dt;
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) V.resize(); }
     var a = g.performance.now();
     var steps = speed > 1 ? Math.round(speed) : 1;
