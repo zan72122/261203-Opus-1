@@ -309,10 +309,10 @@
     far.push(new Box(70, 78, yT + 8, yT + 17, 48, 54, [0.9, 0.88, 0.83], 0, { win: 1, wgap: 2.6, fh: 3, topCol: [0.6, 0.6, 0.6], noShadow: true }));
     far.push(new Box(68.5, 79.5, yT + 17, yT + 20.5, 46.8, 55.2, [0.24, 0.34, 0.42], 0, { topCol: [0.85, 0.85, 0.83], noShadow: true }));
     /* 手前の駐車場と車 */
-    SC.nearFlat.push({ p: [96, yT + 0.03, -30, 126, yT + 0.03, -30, 126, yT + 0.03, -17, 96, yT + 0.03, -17], n: 4, c: U.hex('#8a8d90'), style: null });
+    SC.nearFlat.push({ p: [176, yT + 0.03, -30, 206, yT + 0.03, -30, 206, yT + 0.03, -17, 176, yT + 0.03, -17], n: 4, c: U.hex('#8a8d90'), style: null });
     var CARC = [[0.85, 0.15, 0.15], [0.95, 0.95, 0.95], [0.15, 0.35, 0.75], [0.95, 0.75, 0.1], [0.2, 0.55, 0.3]];
     for (i = 0; i < 5; i++) {
-      var cx0 = 98 + i * 5.5;
+      var cx0 = 178 + i * 5.5;
       near.push(new Box(cx0, cx0 + 2.0, yT, yT + 0.9, -28, -23.6, CARC[i], 0, { topCol: CARC[i] }));
       near.push(new Box(cx0 + 0.2, cx0 + 1.8, yT + 0.9, yT + 1.5, -27, -24.8, [0.3, 0.35, 0.4], 0, { topCol: CARC[i], noShadow: true }));
     }
@@ -322,7 +322,8 @@
     /* 手前の木 */
     for (i = 0; i < 26; i++) {
       x = 30 + r() * 600; z = -24 - r() * 40;
-      if (x > 90 && x < 130) continue;
+      /* 操作台（ハンドル・浮き輪の台・宝物の棚）と駐車場のまわりはあける */
+      if (x < 215) { x += 190; z -= 30; }
       near.push(new Tree(x, yT, z, 9 + r() * 6, r() < 0.4 ? 2 : 0, 0));
     }
     for (i = 0; i < 14; i++) { x = -500 + r() * 420; z = -22 - r() * 60; near.push(new Tree(x, yG, z, 10 + r() * 6, r() < 0.4 ? 2 : 0, 0)); }
