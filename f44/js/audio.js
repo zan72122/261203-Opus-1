@@ -158,4 +158,71 @@
   /* 動きだす合図：エンジンが少し強くなる（音は record から自然に） */
   A.go = function () { };
   A.lift = function () { };
+
+  /* ---------- いろいろな やさしい効果音（こわい音は使わない） ---------- */
+  function tone(f0, f1, t0, dur, vol, type, f2) {
+    var c = A.ctx, o = c.createOscillator(), gn = c.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t0);
+    if (f2) { o.frequency.linearRampToValueAtTime(f1, t0 + dur * 0.45); o.frequency.linearRampToValueAtTime(f2, t0 + dur); }
+    else if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.02, dur * 0.2));
+    gn.gain.exponentialRampToValueAtTime(0.0006, t0 + dur);
+    o.connect(gn); gn.connect(master); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  function hiss(t0, dur, vol, f0, f1, q, type) {
+    var c = A.ctx, src = c.createBufferSource(); src.buffer = noiseBuf;
+    var f = c.createBiquadFilter(); f.type = type || 'bandpass'; f.Q.value = q || 0.8;
+    f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(vol, t0 + dur * 0.25); gn.gain.exponentialRampToValueAtTime(0.0006, t0 + dur);
+    src.connect(f); f.connect(gn); gn.connect(master); src.start(t0, Math.random() * 2); src.stop(t0 + dur + 0.05);
+  }
+  var NOTE = function (n) { return 523.25 * Math.pow(2, n / 12); };
+  A.sfx = function (name, k) {
+    if (!A.ctx || !master || A.ctx.state !== 'running') return;
+    var t = A.ctx.currentTime + 0.01, i;
+    switch (name) {
+      case 'load': tone(420, 640, t, 0.16, 0.07); tone(980, 980, t + 0.06, 0.12, 0.025); break;          /* ぽこっ */
+      case 'in': tone(300, 220, t, 0.14, 0.05, 'triangle'); break;                                      /* ごとん */
+      case 'spill': for (i = 0; i < 4; i++) tone(NOTE(7 - i * 3), NOTE(6 - i * 3), t + i * 0.09, 0.14, 0.05, 'triangle'); break; /* ころころ */
+      case 'pick': tone(NOTE(0), NOTE(0), t, 0.1, 0.05); tone(NOTE(7), NOTE(7), t + 0.08, 0.14, 0.05); break;
+      case 'door': tone(180, 150, t, 0.18, 0.06, 'triangle'); hiss(t, 0.2, 0.03, 900, 500); break;
+      case 'wind': hiss(t, 1.1 + 0.4 * (k || 0), 0.11, 300, 1400, 0.6); break;                        /* ひゅーっ */
+      case 'tail': hiss(t, 1.1, 0.1, 1400, 300, 0.6); tone(NOTE(7), NOTE(0), t + 0.1, 0.5, 0.03); break; /* 逆向き */
+      case 'calm': tone(NOTE(4), NOTE(-5), t, 0.5, 0.04); break;                                         /* しゅん */
+      case 'bounce': tone(200, 420, t, 0.42, 0.08, 'sine', 180); break;                                  /* ぼよん */
+      case 'great': for (i = 0; i < 4; i++) tone(NOTE([0, 4, 7, 12][i]), NOTE([0, 4, 7, 12][i]), t + i * 0.09, 0.5, 0.05); break;
+      case 'ok': tone(NOTE(4), NOTE(4), t, 0.3, 0.045); tone(NOTE(9), NOTE(9), t + 0.12, 0.4, 0.045); break;
+      case 'cue': tone(NOTE(12), NOTE(12), t, 0.22, 0.035); tone(NOTE(19), NOTE(19), t + 0.11, 0.25, 0.03); break;
+      case 'abort': tone(880, 440, t, 0.6, 0.04); hiss(t, 0.9, 0.06, 2000, 600, 0.7); break;              /* きゅー（やさしく） */
+      case 'back': tone(NOTE(0), NOTE(0), t, 0.16, 0.03, 'triangle'); tone(NOTE(0), NOTE(0), t + 0.32, 0.16, 0.03, 'triangle'); break; /* ぴっ ぴっ */
+      case 'pull': tone(NOTE(-5), NOTE(0), t, 0.18, 0.05, 'triangle'); tone(NOTE(2), NOTE(7), t + 0.16, 0.22, 0.05, 'triangle'); break; /* うんとこしょ */
+      case 'spin': tone(110, 95, t, 0.35, 0.05, 'sawtooth'); hiss(t, 0.35, 0.04, 400, 300, 1); break;     /* ぶるるん（からまわり） */
+      case 'puff': hiss(t, 0.9, 0.07, 1800, 400, 0.5); break;                                             /* ぷしゅー */
+      case 'scrape': hiss(t, 0.35, 0.06, 3000, 1500, 1.2); break;                                         /* しゅっ */
+      case 'strain': tone(150, 175, t, 0.9, 0.04, 'triangle'); tone(150, 140, t + 0.9, 0.7, 0.035, 'triangle'); break; /* うーん */
+      case 'cloud': hiss(t, 1.4, 0.06, 500, 2400, 0.4); break;                                          /* ふわっ */
+      case 'pop': for (i = 0; i < 3; i++) tone(NOTE(i * 4), NOTE(i * 4 + 5), t + i * 0.14, 0.12, 0.06); break; /* ぽこぽこぽこ */
+      case 'pink': for (i = 0; i < 5; i++) tone(NOTE(12 + [0, 2, 4, 7, 9][i]), NOTE(12 + [0, 2, 4, 7, 9][i]), t + i * 0.07, 0.35, 0.025); break;
+      case 'rain': hiss(t, 1.6, 0.05, 4000, 2500, 0.3, 'highpass'); break;
+      case 'rainbow': for (i = 0; i < 7; i++) tone(NOTE([0, 2, 4, 5, 7, 9, 12][i]), NOTE([0, 2, 4, 5, 7, 9, 12][i]), t + i * 0.12, 0.7, 0.04); break;
+      case 'fuu': hiss(t, 0.5, 0.06, 900, 700, 0.5); break;                                             /* ふーっ */
+      case 'star': tone(NOTE(19), NOTE(19), t, 0.3, 0.03); tone(NOTE(24), NOTE(24), t + 0.1, 0.4, 0.03); break;
+      default: break;
+    }
+  };
+  /* 雨の音（まわりに雨が来ているとき） */
+  var rainG = null;
+  A.rain = function (k) {
+    if (!A.ctx || !master || A.ctx.state !== 'running') return;
+    if (!rainG) {
+      var c = A.ctx, src = c.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      var f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2200;
+      rainG = c.createGain(); rainG.gain.value = 0;
+      src.connect(f); f.connect(rainG); rainG.connect(master); src.start();
+    }
+    rainG.gain.setTargetAtTime(0.06 * k, A.ctx.currentTime, 0.4);
+  };
 })(window);
