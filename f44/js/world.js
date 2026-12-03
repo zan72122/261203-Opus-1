@@ -8,12 +8,15 @@
   /* 配置（m）：見る人は原点、高さ16mの展望デッキ。北が奥 */
   W.RZ = 205;          /* 滑走路の中心線（東西） */
   W.RW = 45;           /* 滑走路の幅 */
-  W.RX0 = -2700;       /* 西の端 */
+  W.RX0 = -1500;       /* 西の端（荷物が重すぎると、ここの手前で止まる） */
   W.RX1 = 330;         /* 東の端（ここから西へ離陸） */
   W.TZ = 92;           /* 平行誘導路 */
   W.TW = 23;
   W.CX = 262;          /* 滑走路へ入る連絡誘導路 */
   W.HZ = 150;          /* 停止線（ここで待つ） */
+  W.CONN = [-480, -1000];  /* 滑走路と平行誘導路をつなぐ道 */
+  W.windV = 5;         /* 風（西から東へ吹く向きが＋、m/s）：進行が毎フレーム入れる */
+  W.gust = 0;          /* 風のいきおい（ひゅーっと吹いたとき） */
 
   var rnd = U.rng(77);
   var pp = [], pt = {}, pts = [];
@@ -57,10 +60,13 @@
     /* 曲がり角のふくらみ（すみ切り） */
     P([[W.CX - tw - 36, 0, TZ + tw], [W.CX + tw + 36, 0, TZ + tw], [W.CX + tw + 4, 0, TZ + tw + 34], [W.CX - tw - 4, 0, TZ + tw + 34]], [0.31, 0.31, 0.32], 'pave');
     P([[W.CX - tw - 4, 0, RZ - hw - 36], [W.CX + tw + 4, 0, RZ - hw - 36], [W.CX + tw + 40, 0, RZ - hw], [W.CX - tw - 40, 0, RZ - hw]], [0.31, 0.31, 0.32], 'pave');
-    for (i = 0; i < 4; i++) {
-      x = -500 - i * 520;
+    for (i = 0; i < W.CONN.length; i++) {
+      x = W.CONN[i];
       P(quad(x - tw - 3, TZ, x + tw + 3, RZ - hw), [0.31, 0.31, 0.32], 'pave');
     }
+    /* 西の端：ぐるっと向きを変えられる広いところ（ターンパッド）と、平行誘導路へもどる道 */
+    P([[W.RX0 + 4, 0, RZ - hw - 34], [W.RX0 + 120, 0, RZ - hw - 34], [W.RX0 + 170, 0, RZ - hw], [W.RX0 + 4, 0, RZ - hw]], [0.31, 0.31, 0.32], 'pave');
+    P(quad(W.RX0 + 100, TZ, W.RX0 + 100 + 2 * tw + 6, RZ - hw - 30), [0.31, 0.31, 0.32], 'pave');
     /* 陸側の道路と駐車場 */
     P(quad(-2700, -95, -380, -66), [0.24, 0.24, 0.25], 'pave');
     P(quad(-1520, -430, -680, -140), [0.26, 0.26, 0.27], 'pave');
@@ -153,10 +159,11 @@
     for (z = TZ + 8; z < RZ - 3; z += 7.5) L(W.CX, 0.05, z, 'txc', 0.7, { lead: 1 });
     /* 滑走路へ導く緑の灯（入ると滑走路の中心線へ曲がる） */
     for (i = 1; i <= 6; i++) { var a = i / 6 * Math.PI / 2; L(W.CX - 30 + Math.cos(a) * 30, 0.05, RZ - 30 + Math.sin(a) * 30, 'txc', 0.7, { lead: 1 }); }
-    for (i = 0; i < 4; i++) {
-      x = -500 - i * 520;
+    for (i = 0; i < W.CONN.length; i++) {
+      x = W.CONN[i];
       for (z = TZ + tw + 8; z < RZ - hw - 6; z += 18) { L(x - tw - 2, 0.35, z, 'txe', 0.85); L(x + tw + 2, 0.35, z, 'txe', 0.85); }
     }
+    for (x = W.RX0 + 8; x < W.RX0 + 170; x += 26) L(x, 0.35, RZ - hw - 36, 'txe', 0.85);
     /* 停止線の赤い灯（飛行機が入るときに消える） */
     W.stopBar = [];
     for (x = W.CX - tw; x <= W.CX + tw + 0.1; x += 3.3) W.stopBar.push(L(x, 0.3, W.HZ - 2, 'stop', 0.85));
@@ -465,11 +472,16 @@
     ctx.strokeStyle = U.css(U.tone(U.mul3([0.7, 0.7, 0.7], P2.ambTop)));
     ctx.lineWidth = Math.max(0.8, 0.15 * a.s);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    var wob = Math.sin(t * 2.3) * 0.25 + Math.sin(t * 5.1) * 0.1;
+    /* 風が強いほど ぴんと横になり、弱いと たれさがる。向きは風の向き */
+    var wv = W.windV, k = U.sat(Math.abs(wv) / 12), sx = wv < -0.5 ? -1 : 1;
+    var wob = (Math.sin(t * 2.3) * 0.25 + Math.sin(t * 5.1) * 0.1) * (0.6 + 1.4 * W.gust + 0.6 * k);
     var base = U.add3(U.scale3(P2.ambTop, 0.9), U.scale3(P2.sun, 0.7));
+    function sp(u, out) {
+      return cam.proj(s.x + sx * u * 3.6 * (0.3 + 0.7 * k), 5.1 - u * (0.4 + 2.6 * (1 - k)) + wob * u * 0.5, s.z - u * 1.2 * k + wob * u * 0.3, out);
+    }
     for (var i = 0; i < 5; i++) {
       var u0 = i / 5, u1 = (i + 1) / 5;
-      var p0 = cam.proj(s.x + u0 * 3.6, 5.1 - u0 * 0.5 + wob * u0 * 0.5, s.z - u0 * 1.2, {}), p1 = cam.proj(s.x + u1 * 3.6, 5.1 - u1 * 0.5 + wob * u1 * 0.5, s.z - u1 * 1.2, {});
+      var p0 = sp(u0, {}), p1 = sp(u1, {});
       var r0 = (0.45 - u0 * 0.2) * p0.s, r1 = (0.45 - u1 * 0.2) * p1.s;
       ctx.fillStyle = U.css(U.tone(U.mul3(i % 2 ? [0.95, 0.95, 0.95] : [1, 0.35, 0.1], base)));
       ctx.beginPath(); ctx.moveTo(p0.x, p0.y - r0); ctx.lineTo(p1.x, p1.y - r1); ctx.lineTo(p1.x, p1.y + r1); ctx.lineTo(p0.x, p0.y + r0); ctx.closePath(); ctx.fill();
@@ -481,7 +493,7 @@
   W.drawLights = function (ctx, t, night, minD, maxD, G) {
     var vis = 0.35 + 0.65 * night;
     ctx.globalCompositeOperation = 'lighter';
-    var Ls = W.lights, sz0 = Math.max(1.6, cam.f / 900 * 2.2);
+    var Ls = W.lights, sz0 = U.clamp(cam.f / 900 * 2.2, 1.6, 7);
     for (var i = 0; i < Ls.length; i++) {
       var l = Ls[i];
       if (!l.on) continue;

@@ -8,6 +8,7 @@
 
   var FC = 5.9;          /* 胴体の中心の高さ */
   var FR = 2.9;          /* 胴体の半径 */
+  PL.FC = FC; PL.FR = FR;
 
   /* 色（いろどり）：白い胴体、灰色のおなか、紺の尾翼とエンジン */
   var C = {
@@ -201,6 +202,10 @@
     PL.flex = -0.25;      /* 翼のしなり（m） */
     PL.lights = { beacon: 1, nav: 1, strobe: 0, land: 0, taxi: 1, logo: 1, cabin: 1 };
     PL.flash = 0;          /* さわったときのストロボ */
+    PL.sink = 0;           /* 荷物の重さで、機体が沈む（m） */
+    PL.door = 0;           /* 貨物室の扉 0：しまっている → 1：あいている */
+    PL.tintK = 0;          /* 夕やけ雲をくぐったあとの、もも色のかがやき */
+    PL.hitBB = null;       /* 画面の上で機体がしめる四角（さわった所の判定） */
     makeShadow();
   };
   function prep(M) {
@@ -265,17 +270,23 @@
 
   /* ---------- 描く ---------- */
   var nw = [0, 0, 0], vd = [0, 0, 0], tp = [0, 0, 0], tp2 = [0, 0, 0], pr = {}, pr2 = {};
+  var bbx0, bby0, bbx1, bby1;
   function transform(M) {
     var n = M.V.length, wp = M.wp, fx = PL.flex;
+    bbx0 = bby0 = 1e9; bbx1 = bby1 = -1e9;
     for (var i = 0; i < n; i++) {
       var p = M.V[i], vv = p[1] + (M.flex[i] ? fx * M.flex[i] * M.flex[i] : 0);
       var x = PL.x + p[0] * F[0] + vv * UP[0] + p[2] * R[0], y = PL.y + p[0] * F[1] + vv * UP[1] + p[2] * R[1], z = PL.z + p[0] * F[2] + vv * UP[2] + p[2] * R[2];
       wp[i * 3] = x; wp[i * 3 + 1] = y; wp[i * 3 + 2] = z;
       cam.proj(x, y, z, pr);
       M.sx[i] = pr.x; M.sy[i] = pr.y; M.sd[i] = pr.d;
+      if (pr.s > 0) {
+        if (pr.x < bbx0) bbx0 = pr.x; if (pr.x > bbx1) bbx1 = pr.x;
+        if (pr.y < bby0) bby0 = pr.y; if (pr.y > bby1) bby1 = pr.y;
+      }
     }
   }
-  var emisFin = [0, 0, 0];
+  var emisFin = [0, 0, 0], emisFinT = [0, 0, 0], emisT = null, emisTB = [0, 0, 0];
   function drawPart(ctx, M, name, alpha) {
     var fl = M.parts[name]; if (!fl) return;
     var list = [], i, j;
@@ -292,7 +303,7 @@
       if (near) continue;
       var l = Math.sqrt(ex * ex + ey * ey + ez * ez);
       vd[0] = ex / l; vd[1] = ey / l; vd[2] = ez / l;
-      list.push({ f: f, d: dsum / f.i.length, col: U.css(shade(nw, f.col, f.gloss, vd, f.tag === 4 ? emisFin : null)) });
+      list.push({ f: f, d: dsum / f.i.length, col: U.css(shade(nw, f.col, f.gloss, vd, f.tag === 4 ? emisFinT : emisT)) });
     }
     list.sort(function (a, b) { return b.d - a.d; });
     var ex2 = 0.45;
@@ -342,8 +353,45 @@
     fusN(um, phm, nw); fusPt(um, phm, tp);
     var ex = tp[0] - cam.x, ey = tp[1] - cam.y, ez = tp[2] - cam.z, l = Math.sqrt(ex * ex + ey * ey + ez * ez);
     vd[0] = ex / l; vd[1] = ey / l; vd[2] = ez / l;
-    ctx.fillStyle = U.css(shade(nw, colBase, gloss || 0.5, vd));
+    ctx.fillStyle = U.css(shade(nw, colBase, gloss || 0.5, vd, emisT));
     V.path(ctx, pts); ctx.fill();
+  }
+
+  /* 貨物室の扉（見えている側＝左の、前のほう）。あくと、中の暗いところと、はね上がった扉 */
+  function drawCargoDoor(ctx, s, size) {
+    var u0 = 10.9, u1 = 13.6, a0 = -(PI / 2 + 0.34), a1 = -(PI / 2 + 1.02);
+    fusN(12.2, (a0 + a1) / 2, nw); fusPt(12.2, (a0 + a1) / 2, tp);
+    var ex = tp[0] - cam.x, ey = tp[1] - cam.y, ez = tp[2] - cam.z, l = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    if (nw[0] * ex + nw[1] * ey + nw[2] * ez > -0.02 * l) return;
+    var op = PL.door, pts = [], i;
+    var c = [[u0, a0], [u1, a0], [u1, a1], [u0, a1]];
+    for (i = 0; i < 4; i++) { fusPt(c[i][0], c[i][1], tp, 0.05); cam.proj(tp[0], tp[1], tp[2], pr); pts.push(pr.x, pr.y); }
+    if (op < 0.02) {
+      ctx.strokeStyle = 'rgba(40,45,55,0.32)'; ctx.lineWidth = Math.max(0.6, size / 900);
+      V.path(ctx, pts); ctx.stroke();
+      return;
+    }
+    /* 中：暗い。夜は中の明かりがもれる */
+    var night = SK.pal.night;
+    ctx.fillStyle = U.css(U.tone(U.mix3([0.08, 0.08, 0.09], [0.9, 0.72, 0.45], 0.15 + 0.5 * night)), Math.min(1, op * 1.5));
+    V.path(ctx, pts); ctx.fill();
+    /* 扉の板：上のふちで外へはね上がる */
+    var up = [], ang = op * 1.25;
+    for (i = 0; i < 2; i++) {
+      var uu = i ? u1 : u0;
+      fusPt(uu, a0, tp, 0.05); var bx = tp[0], by = tp[1], bz = tp[2];
+      fusPt(uu, a1, tp2, 0.05);
+      /* 板の先：ふちから、下（閉じた位置）→ 外 → 上へ回す */
+      fusN(uu, a0, nw);
+      var dx = tp2[0] - bx, dy = tp2[1] - by, dz = tp2[2] - bz, ca = Math.cos(ang), sa = Math.sin(ang), hl = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      var px = bx + dx * ca + nw[0] * hl * sa, py = by + dy * ca + nw[1] * hl * sa, pz = bz + dz * ca + nw[2] * hl * sa;
+      cam.proj(bx, by, bz, pr); up.push([pr.x, pr.y]);
+      cam.proj(px, py, pz, pr2); up.push([pr2.x, pr2.y]);
+    }
+    fusN(12.2, a0, nw); vd[0] = ex / l; vd[1] = ey / l; vd[2] = ez / l;
+    ctx.fillStyle = U.css(shade(nw, C.white, 0.4, vd, emisT));
+    ctx.beginPath(); ctx.moveTo(up[0][0], up[0][1]); ctx.lineTo(up[1][0], up[1][1]); ctx.lineTo(up[3][0], up[3][1]); ctx.lineTo(up[2][0], up[2][1]); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,45,55,0.35)'; ctx.lineWidth = Math.max(0.6, size / 900); ctx.stroke();
   }
 
   function drawFusDecals(ctx, M, size) {
@@ -353,6 +401,7 @@
     var ph0 = s * (PI / 2 + 0.42), ph1 = s * (PI / 2 + 0.6);
     band(ctx, -10, 27.5, ph0, ph1, liv.band, 10, 0.5, function (u) { return u < -2 ? -s * U.sat((-2 - u) / 9) * 0.5 : 0; });
     band(ctx, -10, 27.5, s * (PI / 2 + 0.6), s * (PI / 2 + 0.74), liv.tail, 10, 0.5, function (u) { return u < -2 ? -s * U.sat((-2 - u) / 9) * 0.5 : 0; });
+    if (s < 0 && size > 40) drawCargoDoor(ctx, s, size);
     if (size < 70) return;
     /* 操縦席の窓 */
     var cwin = [];
@@ -430,7 +479,7 @@
     PL.toWorld(-23, 13, w, tp);
     var ex = tp[0] - cam.x, ey = tp[1] - cam.y, ez = tp[2] - cam.z, l = Math.sqrt(ex * ex + ey * ey + ez * ez);
     vd[0] = ex / l; vd[1] = ey / l; vd[2] = ez / l;
-    ctx.fillStyle = U.css(shade(nw, PL.liv.band, 0.5, vd, emisFin));
+    ctx.fillStyle = U.css(shade(nw, PL.liv.band, 0.5, vd, emisFinT));
     V.path(ctx, out); ctx.fill();
   }
 
@@ -458,7 +507,7 @@
 
   /* 脚（車輪）：gear=0 で出ている。しまうときは内側へたたむ */
   function drawGear(ctx, which) {
-    var g0 = PL.gear;
+    var g0 = PL.gear, sk = PL.sink * (1 - g0), sq = Math.min(0.32, PL.sink * 0.33) * (1 - g0);
     if (g0 >= 0.98) return;
     var P = SK.pal;
     var lit = U.add3(U.scale3(P.ambTop, 0.7), U.scale3(P.sun, 0.3));
@@ -468,21 +517,21 @@
       var a = g0 * PI * 0.5;
       /* 前脚：前へたたむ */
       var top = [27.6, FC - FR * 0.85], len = top[1] - 0.6;
-      var bu = top[0] + Math.sin(a) * len, bv = top[1] - Math.cos(a) * len;
+      var bu = top[0] + Math.sin(a) * len, bv = top[1] - Math.cos(a) * len + sk * 0.8;
       leg(ctx, top[0], top[1], 0, bu, bv, 0, 0.22, gc);
-      wheel(ctx, bu, bv, 0.42, 0.58, tc);
-      wheel(ctx, bu, bv, -0.42, 0.58, tc);
+      wheel(ctx, bu, bv, 0.42, 0.58, tc, sq * 0.6);
+      wheel(ctx, bu, bv, -0.42, 0.58, tc, sq * 0.6);
       return;
     }
     var s = which === 'R' ? 1 : -1;
     var a2 = g0 * PI * 0.5;
     var pv = FC - 1.6, pw = 4.9 * s, ln = pv - 0.65;
     /* 内側へたたむ（足の先が胴体の中心へ） */
-    var bv2 = pv - Math.cos(a2) * ln, bw = pw - s * Math.sin(a2) * ln;
+    var bv2 = pv - Math.cos(a2) * ln + sk, bw = pw - s * Math.sin(a2) * ln;
     leg(ctx, 0.2, pv, pw, 0.2, bv2 + 0.4, bw, 0.32, gc);
-    /* 4つの車輪の台車 */
+    /* 4つの車輪の台車（重いと、タイヤが少しつぶれる） */
     for (var ax = -1; ax <= 1; ax += 2) {
-      for (var sd = -1; sd <= 1; sd += 2) wheel(ctx, 0.2 + ax * 0.85, bv2, bw + sd * 0.72 * Math.cos(a2), 0.64, tc);
+      for (var sd = -1; sd <= 1; sd += 2) wheel(ctx, 0.2 + ax * 0.85, bv2 - 0.64 * sq, bw + sd * 0.72 * Math.cos(a2), 0.64, tc, sq);
     }
     leg(ctx, -0.8, bv2, bw, 1.2, bv2, bw, 0.18, gc);
   }
@@ -493,11 +542,11 @@
     ctx.strokeStyle = c; ctx.lineWidth = Math.max(0.8, r * 2 * pr.s);
     ctx.beginPath(); ctx.moveTo(pr.x, pr.y); ctx.lineTo(pr2.x, pr2.y); ctx.stroke();
   }
-  function wheel(ctx, u, v, w, r, c) {
+  function wheel(ctx, u, v, w, r, c, sq) {
     PL.toWorld(u, v, w, tp); var p0 = cam.proj(tp[0], tp[1], tp[2], {});
     if (p0.s <= 0) return;
-    PL.toWorld(u + r, v, w, tp); var pa = cam.proj(tp[0], tp[1], tp[2], {});
-    PL.toWorld(u, v + r, w, tp); var pb = cam.proj(tp[0], tp[1], tp[2], {});
+    PL.toWorld(u + r * (1 + (sq || 0) * 0.5), v, w, tp); var pa = cam.proj(tp[0], tp[1], tp[2], {});
+    PL.toWorld(u, v + r * (1 - (sq || 0)), w, tp); var pb = cam.proj(tp[0], tp[1], tp[2], {});
     ctx.save();
     ctx.setTransform(V.dpr * (pa.x - p0.x), V.dpr * (pa.y - p0.y), V.dpr * (pb.x - p0.x), V.dpr * (pb.y - p0.y), V.dpr * p0.x, V.dpr * p0.y);
     ctx.fillStyle = c;
@@ -687,20 +736,29 @@
   PL.center = function (out) { axes(); PL.toWorld(1, FC, 0, out); return out; };
 
   /* とまっている飛行機（ゲートの前）：状態を入れかえて同じように描く */
-  var KEYS = ['x', 'y', 'z', 'hdg', 'pitch', 'roll', 'gear', 'flex', 'lights', 'liv', 'hi', 'lo', 'flash'];
+  var KEYS = ['x', 'y', 'z', 'hdg', 'pitch', 'roll', 'gear', 'flex', 'lights', 'liv', 'hi', 'lo', 'flash', 'sink', 'door', 'tintK'];
   var saved = {};
   PL.drawOther = function (ctx, t, W, st) {
     var m = meshes(st.livery), k;
     for (k = 0; k < KEYS.length; k++) saved[KEYS[k]] = PL[KEYS[k]];
     PL.x = st.x; PL.y = 0; PL.z = st.z; PL.hdg = st.hdg; PL.pitch = 0; PL.roll = 0; PL.gear = 0; PL.flex = -0.25;
-    PL.lights = st.lights; PL.liv = m.liv; PL.hi = m.hi; PL.lo = m.lo; PL.flash = 0;
+    PL.lights = st.lights; PL.liv = m.liv; PL.hi = m.hi; PL.lo = m.lo; PL.flash = 0; PL.sink = 0; PL.door = 0; PL.tintK = 0;
     PL.draw(ctx, t + st.ph, W, 1, true);
     for (k = 0; k < KEYS.length; k++) PL[KEYS[k]] = saved[KEYS[k]];
   };
 
   /* 全体：alpha は雲の中に入ったときのうすさ */
   PL.draw = function (ctx, t, W, alpha, parked) {
+    var y0 = PL.y;
+    PL.y -= PL.sink * (1 - PL.gear);
+    drawBody(ctx, t, W, alpha, parked);
+    PL.y = y0;
+  };
+  function drawBody(ctx, t, W, alpha, parked) {
     axes();
+    /* もも色のかがやき（夕やけ雲をくぐったあと） */
+    var tk = PL.tintK;
+    if (tk > 0.005) { emisTB[0] = 0.42 * tk; emisTB[1] = 0.16 * tk; emisTB[2] = 0.22 * tk; emisT = emisTB; } else emisT = null;
     /* 目の位置（機体の座標） */
     var dx = cam.x - PL.x, dy = cam.y - PL.y, dz = cam.z - PL.z;
     camB[0] = dx * F[0] + dy * F[1] + dz * F[2]; camB[1] = dx * UP[0] + dy * UP[1] + dz * UP[2]; camB[2] = dx * R[0] + dy * R[1] + dz * R[2];
@@ -709,6 +767,7 @@
     /* 尾翼を照らすライト */
     var lg = PL.lights.logo * (0.08 + 0.3 * P.night);
     emisFin[0] = lg * 0.9; emisFin[1] = lg * 0.85; emisFin[2] = lg * 0.75;
+    emisFinT[0] = emisFin[0] + (emisT ? emisT[0] : 0); emisFinT[1] = emisFin[1] + (emisT ? emisT[1] : 0); emisFinT[2] = emisFin[2] + (emisT ? emisT[2] : 0);
     if (PL.y < 20) { drawShadow(ctx); if (!parked) drawLightPool(ctx, W.glow); }
     if (alpha === undefined) alpha = 1;
     if (ss.size < 4) {
@@ -719,10 +778,12 @@
       ctx.fillRect(c.x - 1, c.y - 0.5, 2, 1);
       ctx.globalAlpha = 1;
       drawLamps(ctx, t, W);
+      if (!parked) PL.hitBB = { x0: c.x - 6, y0: c.y - 6, x1: c.x + 6, y1: c.y + 6 };
       return;
     }
     var M = ss.size > 70 ? PL.hi : PL.lo;
     transform(M);
+    if (!parked) PL.hitBB = { x0: bbx0, y0: bby0, x1: bbx1, y1: bby1 };
     if (alpha < 1) ctx.globalAlpha = alpha;
     var near = camB[2] >= 0 ? 'R' : 'L', far = near === 'R' ? 'L' : 'R';
     var above = camB[1] > FC - 1.6;
@@ -747,5 +808,5 @@
     }
     ctx.globalAlpha = 1;
     drawLamps(ctx, t, W);
-  };
+  }
 })(window);
