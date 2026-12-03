@@ -131,7 +131,7 @@
       }
     }
     /* 氷のブロックから流れ落ちる冷気（余韻） */
-    if (lifted && G.liftY > 0.5) {
+    if (lifted && G.liftY > 0.5 && G.blockShown() && G.phase !== 'away') {
       acc.block += dt * (6 + 3 * U.sat(cold));
       while (acc.block > 1) {
         acc.block -= 1;
@@ -146,6 +146,14 @@
       var ev = G.ev[i];
       if (ev.type === 'surge' || ev.type === 'start') burstCold(G, ev.type === 'start' ? 22 : 14);
       if (ev.type === 'surge' || ev.type === 'puff') puffAt(ev.x, ev.y, ev.type === 'puff' ? 7 : 5);
+      if (ev.type === 'stall' || ev.type === 'restart') {
+        /* 冷凍機が止まる・動きだす：ふわっと白い息 */
+        var fns = S.cooler.fans;
+        for (var fk = 0; fk < fns.length; fk++) for (var fj = 0; fj < 4; fj++) {
+          spawn({ kind: 1, x: fns[fk].x + (rnd() - 0.5) * 0.3, y: fns[fk].y + (rnd() - 0.5) * 0.3, z: fns[fk].z - 0.05, vx: (rnd() - 0.5) * 0.2, vy: 0.05, vz: -0.25 - rnd() * 0.3, life: 2.5 + rnd(), s0: 0.15, s1: 0.6, a: 0.28, flat: 0.7, sink: 0.05, drag: 0.8 });
+        }
+      }
+      if (ev.type === 'gush') burstCold(G, 10);
     }
     /* 動かす */
     var top = lifted ? B.y1 : shellTop;
