@@ -167,8 +167,9 @@
   }
   FX.steam = function (k) {
     if (puffs.length > 40) return;
-    const hb = WH.hub(), s = hb.s;
-    puffs.push({ x: hb.x + (Math.random() - 0.3) * s * 2.5, y: hb.y - s * 1.5, vx: (8 + Math.random() * 14) * s / 12, vy: -(18 + Math.random() * 16) * s / 12, r: s * (0.8 + Math.random() * 0.6), gr: s * (1.2 + Math.random()), t: 0, life: 2.4 + Math.random() * 1.4, a: 0.35 + 0.35 * U.clamp(k, 0.3, 1) });
+    const hb = WH.hub(), s = hb.s, a = -Math.PI / 2 + (Math.random() - 0.2) * 1.6;
+    /* ハブのふちから、上へもくもく */
+    puffs.push({ x: hb.x + Math.cos(a) * s * 2.2, y: hb.y + Math.sin(a) * s * 2.2, vx: (6 + Math.random() * 12) * s / 12 + Math.cos(a) * s, vy: -(30 + Math.random() * 22) * s / 12, r: s * (0.6 + Math.random() * 0.5), gr: s * (1.4 + Math.random() * 1.2), t: 0, life: 2.6 + Math.random() * 1.6, a: 0.3 + 0.3 * U.clamp(k, 0.3, 1) });
   };
   FX.blowSteam = function (x, y) {
     for (const p of puffs) {
@@ -187,8 +188,10 @@
   function drawPuffs(ctx) {
     if (!puffs.length) return;
     if (!puffImg) makePuff();
+    /* 夜は、まわりの明かりにうっすら照らされるくらい */
+    const Gm = GM(), nk = Gm ? 1 - 0.55 * U.sstep(0.6, 1, Gm.S) : 1;
     for (const p of puffs) {
-      const a = p.a * Math.min(1, p.t / 0.3) * (1 - p.t / p.life);
+      const a = nk * p.a * Math.min(1, p.t / 0.4) * (1 - p.t / p.life) * Math.min(1, 0.4 + p.t);
       if (a <= 0.01) continue;
       ctx.globalAlpha = a;
       ctx.drawImage(puffImg, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);

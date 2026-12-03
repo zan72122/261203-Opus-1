@@ -19,7 +19,7 @@
     flow: 1,         /* 時間の流れ（逆まわりのとき −1 へ） */
     wt: 0,           /* 雲・鳥・人の時計（逆まわりで戻る） */
     idle: 0, grade: '', lightsOff: false, sweetT: 0, zone: 0, rewound: 0, nMax: 0,
-    lastTop: -9, revT: []
+    lastTop: -9, revT: [], grace: 0
   };
   const AUTO_START = 6.5;      /* さわらなくても回り出す */
   const OMEGA = U.TAU / 110;   /* ひとまわり 110 秒（ふつうの速さ） */
@@ -48,7 +48,7 @@
     /* ねらう速さと、変わる速さ */
     let target = 0, rate = 1;
     if (G.phase === 'still') { target = 0; rate = 1; }
-    else if (F) { target = 0; rate = F.type === 'safety' ? 1.6 : 0.55; }
+    else if (F) { target = 0; rate = F.type === 'safety' ? 1.6 : 1.1; }
     else if (H) { target = 0; rate = H.hard ? 10 : 1.15; }
     else {
       target = G.dir * (1 + G.boost);
@@ -92,7 +92,9 @@
     for (const gd of WH.gond) { const a = Math.abs(gd.a); if (a > mx) mx = a; }
     G.maxSwing = mx;
     if (!F && !H && G.phase !== 'still') {
-      if (mx > SWING_MAX || as > SPD_MAX) G.swingT += dt; else G.swingT = Math.max(0, G.swingT - dt);
+      /* ブレーキや向きを変えた直後のゆれは、しばらく見のがす */
+      const sw = G.t > G.grace && mx > SWING_MAX;
+      if (sw || as > SPD_MAX) G.swingT += dt; else G.swingT = Math.max(0, G.swingT - dt);
       if (G.swingT > 0.3) failStart('safety');
     }
     if (F && F.type === 'safety') {
@@ -212,7 +214,7 @@
     const F = G.fail;
     if (!F) return;
     const quick = G.t - F.t0 < 14 && F.no === 0;
-    G.fail = null; G.boost = 0.3; G.heat = Math.min(G.heat, 0.2); G.swingT = 0;
+    G.fail = null; G.boost = 0.3; G.heat = Math.min(G.heat, 0.2); G.swingT = 0; G.grace = G.t + 4;
     for (const gd of WH.gond) { gd.wob = 0; gd.tiltT = 0; }
     A.restart(quick && byHand);
     if (FX()) { FX().burstHub(G.t); if (quick && byHand) FX().confettiHub(); }
@@ -232,7 +234,7 @@
     const H = G.hold;
     if (!H || (id !== undefined && H.id !== id)) return;
     G.hold = null;
-    G.boost = 0;
+    G.boost = 0; G.grace = G.t + 4.5;
     if (H.stage > 0) G.lastTop = G.t;
     A.release();
   };
@@ -286,7 +288,7 @@
       return acc;
     }
     if (Math.abs(acc) > 0.32) {
-      G.dir = -G.dir; G.boost = 0.5;
+      G.dir = -G.dir; G.boost = 0.5; G.grace = G.t + 2.5;
       A.reverse(G.dir < 0);
       /* 行ったり来たりしすぎると、ゴンドラがゆれる */
       G.revT.push(G.t); while (G.revT.length && G.t - G.revT[0] > 7) G.revT.shift();
@@ -370,7 +372,7 @@
   }
   /* 湯気をとばす（ハブはよく効く） */
   function fan(x, y, onHub) {
-    G.heat = Math.max(0, G.heat - (onHub ? 0.22 : 0.11));
+    G.heat = Math.max(0, G.heat - (onHub ? 0.15 : 0.08));
     G.fail.no = G.fail.no || 0;
     if (FX()) FX().blowSteam(x, y);
     A.fan();
