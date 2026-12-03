@@ -18,11 +18,11 @@
     if (cp) { const a = cp.split(',').map(Number); cam.look(a[0], a[1], a[2], a[3], a[4], a[5]); cam.size(W, H, W / (2 * (a[6] || 0.75))); return; }
     if (GC.camMode === 'work') {
       if (asp >= 1.05) {
-        cam.look(112, 17, -46, 28, 21, 2);
-        cam.size(W, H, Math.min(W / (2 * 0.56), H / (2 * 0.42)));
+        cam.look(84, 16, -30, 32, 20, 7);
+        cam.size(W, H, Math.min(W / (2 * 0.6), H / (2 * 0.43)));
       } else {
-        cam.look(124, 20, -56, 30, 21, 6);
-        cam.size(W, H, Math.min(W / (2 * 0.42), H / (2 * 0.62)));
+        cam.look(80, 12, -34, 30, 26, 4);
+        cam.size(W, H, Math.min(W / (2 * 0.45), H / (2 * 0.66)));
       }
       return;
     }

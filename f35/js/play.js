@@ -13,7 +13,7 @@
   /* 船に積む数（これで満載） */
   const QUOTA = 6;
   /* 岸壁の置き場（z）。LANE はトレーラーの通り道 */
-  const GSLOTS = [-6, -10, LANE, -19.5, -24, -28.5];
+  const GSLOTS = [-5.5, -9.5, LANE, -18.5];
   /* 着地の速さのめやす（m/s）：ふんわり／ふつう／ドスン／ガシャン */
   const V_SOFT = 3.4, V_HARD = 8.6, V_CRASH = 13.2;
   /* 下ろす速さ：長押し／タップ1回／タップを足すごと */
@@ -158,7 +158,7 @@
   }
   P.placeTarget = placeTarget;
   /* 自動のときに置く列：低い列から。重いのを空っぽの上には置かない */
-  const PREF = [9, 8, 11, 10, 7, 6, 5, 4, 3, 2, 1, 0];
+  const PREF = [2, 3, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11];
   function autoRow(box) {
     let best = -1, bs = 1e9;
     for (let i = 0; i < PREF.length; i++) {
@@ -251,7 +251,7 @@
     const sp = boxSpot(tg);
     if (q === 'crooked' || q === 'bounce') {
       const sg = off > 0.05 ? 1 : off < -0.05 ? -1 : (rnd() < 0.5 ? -1 : 1);
-      box.tilt = sg * (0.12 + rnd() * 0.07); box.ta = 0; box.dz = U.clamp(off, -1.3, 1.3) * 0.5 + sg * 0.3;
+      box.tilt = sg * (0.2 + rnd() * 0.08); box.ta = 0; box.dz = U.clamp(off, -1.3, 1.3) * 0.5 + sg * 0.3;
     }
     /* 置く */
     if (tg.k === 'ship') {
@@ -548,7 +548,7 @@
       if (pd.t <= 0) {
         const row = rows()[pd.r];
         if (row.meta[row.h - 1] === pd.box && !pd.box.tilt) {
-          pd.box.tilt = (rnd() < 0.5 ? -1 : 1) * (0.15 + rnd() * 0.06); pd.box.ta = 0; pd.box.dz = pd.box.tilt > 0 ? 0.7 : -0.7;
+          pd.box.tilt = (rnd() < 0.5 ? -1 : 1) * (0.24 + rnd() * 0.06); pd.box.ta = 0; pd.box.dz = pd.box.tilt > 0 ? 0.7 : -0.7;
           P.stamp('topple'); call('slide');
           fx('dust', HX + 5.8, S.rowTop(pd.r) - TIER, S.rowZ(pd.r) + S.oz, 5);
           checkRow(pd.r);
