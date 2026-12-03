@@ -91,8 +91,9 @@
     return dens[k] * (1 - fx) + dens[k + 1] * fx;
   }
 
-  SK.update = function (S, t, force) {
-    SK.drift = Math.min(EXTRA - 2, t * 0.11);
+  SK.update = function (S, t, force, wt) {
+    /* 雲は「流れる時計」wt で動く（逆まわりの時間には戻っていく） */
+    SK.drift = U.clamp((wt === undefined ? t : wt) * 0.11, 0, EXTRA - 2);
     if (!force && Math.abs(S - lastS) < 0.002 && Math.abs(SK.drift - lastDrift) < 0.35) return false;
     if (!force && t - lastT < 0.1) return false;
     lastS = S; lastDrift = SK.drift; lastT = t;
@@ -168,14 +169,16 @@
     }
   }
   const starBins = [[], [], [], [], []];
-  SK.drawStars = function (ctx, S, t) {
-    const vis = U.sstep(0.58, 0.95, S);
+  SK.drawStars = function (ctx, S, t, boost) {
+    /* boost：観覧車の明かりを消すと、星がよく見える */
+    boost = boost || 0;
+    const vis = U.sstep(0.58, 0.95, S) * (1 + 0.9 * boost);
     if (vis <= 0.01) return;
     for (const b of starBins) b.length = 0;
     for (const s of stars) {
       const tw = 0.72 + 0.28 * Math.sin(t * s.sp + s.ph);
       /* 地平線ちかくは街あかりで見えにくい */
-      const a = vis * s.b * tw * s.occ * U.sstep(0.03, 0.2, s.el);
+      const a = Math.min(1, vis * s.b * tw * s.occ * U.sstep(0.03, 0.2, s.el) + 0.18 * boost * s.occ * tw);
       if (a < 0.06) continue;
       starBins[Math.min(4, Math.floor(a * 5))].push(s);
     }
@@ -191,10 +194,11 @@
   /* ---------- 夕方の鳥の群れ（遠く、ねぐらへ帰る） ---------- */
   const flock = [];
   { const r = U.rng(5150); for (let i = 0; i < 7; i++) flock.push({ dx: (i === 0 ? 0 : (Math.ceil(i / 2)) * 1) * 16 + r() * 5, dy: (i === 0 ? 0 : (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 7) + r() * 3, ph: r() * 6.3, sp: 7 + r() * 1.5 }); }
-  SK.drawBirds = function (ctx, S, t) {
+  SK.drawBirds = function (ctx, S, t, wt) {
     const vis = 1 - U.sstep(0.45, 0.6, S);
     if (vis <= 0.01) return;
-    const T = (t - 1.2) % 70;
+    /* 群れの位置は wt（逆まわりの時間には、うしろ向きに戻っていく） */
+    const T = (((wt === undefined ? t : wt) - 1.2) % 70 + 70) % 70;
     const x0 = V.W + 40 - T * Math.max(28, V.W / 42), y0 = cam.yh * 0.32 + Math.sin(T * 0.15) * 12;
     if (x0 < -200 || x0 > V.W + 120) return;
     const sz = Math.max(4, cam.f * 0.0055);
