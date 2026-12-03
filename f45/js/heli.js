@@ -16,7 +16,7 @@
     x: 0, y: 0, z: PZ, h: 0, p: 0, r: 0,
     psi: 0.35, w: 0, tpsi: 1.2, paint: PAINTS[0], paintIx: 0,
     R: 5.2, HUB: 3.18,
-    beacon: 0, nav: 0, strobe: 0, land: 0,
+    beacon: 0, nav: 0, strobe: 0, land: 0, door: 0, dizzy: 0, over: 0,
     cache: null, cacheS: null, cacheK: -1, cacheTod: -1, cacheIx: -1,
     path: null
   };
@@ -483,6 +483,82 @@
     return out;
   };
 
+  /* 機体の点（m）→ 世界（ロープのフックなど） */
+  H.localToWorld = function (lx, ly, lz, out) {
+    axes(this.h, this.p, this.r);
+    out.x = this.x + FW[0] * lx + UP[0] * ly + RT[0] * lz;
+    out.y = this.y + FW[1] * lx + UP[1] * ly + RT[1] * lz;
+    out.z = this.z + FW[2] * lx + UP[2] * ly + RT[2] * lz;
+    return out;
+  };
+  /* 見る人の側の横（+1 右 / -1 左） */
+  H.nearSide = function () {
+    axes(this.h, this.p, this.r);
+    return (RT[0] * (cam.ex - this.x) + RT[1] * (cam.ey - this.y) + RT[2] * (cam.ez - this.z)) >= 0 ? 1 : -1;
+  };
+
+  /* ---------- 開いたドア（強く着地したとき） ---------- */
+  var DP = {}, DOOR = [[0.16, 2.3], [0.16, 0.9], [-1.12, 0.92], [-1.22, 2.25]];
+  H.drawDoor = function (ctx, alpha) {
+    var k = this.door; if (k < 0.01) return;
+    var zs = this.nearSide() * 0.8, a = k * 1.15, hx = 0.16, i;
+    ctx.globalAlpha = alpha;
+    /* 中（暗い）とすわっている人の影 */
+    ctx.fillStyle = sh([34, 38, 46], 1);
+    ctx.beginPath();
+    for (i = 0; i < 4; i++) { this.localToScreen(DOOR[i][0], DOOR[i][1], zs, DP); if (i) ctx.lineTo(DP.x, DP.y); else ctx.moveTo(DP.x, DP.y); }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = sh([70, 76, 90], 1);
+    this.localToScreen(-0.55, 1.55, zs, DP);
+    ctx.beginPath(); ctx.arc(DP.x, DP.y, Math.max(1, 0.3 * this.ss), 0, TAU); ctx.fill();
+    /* ドアの板：前のふちを軸に外へ開く */
+    ctx.fillStyle = sh(this.paint.body, 0.95);
+    ctx.beginPath();
+    for (i = 0; i < 4; i++) {
+      var dx = DOOR[i][0] - hx, px = hx + dx * Math.cos(a), pz = zs + Math.sign(zs) * -dx * Math.sin(a);
+      this.localToScreen(px, DOOR[i][1], pz, DP);
+      if (i) ctx.lineTo(DP.x, DP.y); else ctx.moveTo(DP.x, DP.y);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = sh([30, 30, 34], 1, 0.6); ctx.lineWidth = Math.max(0.7, 0.025 * this.ss); ctx.stroke();
+    /* ドアの窓 */
+    ctx.fillStyle = sh([60, 84, 110], 1);
+    ctx.beginPath();
+    var WIN = [[0.06, 2.18], [0.06, 1.62], [-0.86, 1.6], [-1.04, 2.18]];
+    for (i = 0; i < 4; i++) {
+      var dx2 = WIN[i][0] - hx, px2 = hx + dx2 * Math.cos(a), pz2 = zs + Math.sign(zs) * -dx2 * Math.sin(a);
+      this.localToScreen(px2, WIN[i][1], pz2, DP);
+      if (i) ctx.lineTo(DP.x, DP.y); else ctx.moveTo(DP.x, DP.y);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+
+  /* ---------- 目が回る：頭の上をまわる星 ---------- */
+  H.drawDizzy = function (ctx, alpha) {
+    var k = this.dizzy; if (k < 0.02) return;
+    var t = HL.time, s = this.ss;
+    this.localToScreen(0.9, 3.0, 0, DP);
+    var cx = DP.x, cy = DP.y - 1.4 * s, rx = 1.5 * s, ry = 0.42 * s;
+    /* うずまき（うすく） */
+    ctx.globalAlpha = alpha * k * 0.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(1, 0.06 * s);
+    ctx.beginPath();
+    for (var i = 0; i <= 40; i++) {
+      var u = i / 40, an = -t * 5 + u * TAU * 1.6, rr = u;
+      var x = cx + Math.cos(an) * rx * 0.55 * rr, y = cy + Math.sin(an) * ry * 0.55 * rr;
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    for (var n = 0; n < 4; n++) {
+      var an2 = t * 4.2 + n * TAU / 4, sx = cx + Math.cos(an2) * rx, sy = cy + Math.sin(an2) * ry;
+      var sz = Math.max(5, 0.26 * s) * (0.8 + 0.25 * Math.sin(an2));
+      ctx.globalAlpha = alpha * k * (0.75 + 0.25 * Math.sin(an2));
+      if (HL.fx && HL.fx.star) HL.fx.star(ctx, sx, sy, sz, alpha * k, n % 2 ? 1 : 0);
+    }
+    ctx.globalAlpha = 1;
+  };
+
   var T1 = {}, T2 = {};
   /* 尾のローター（機体の絵の面と同じ向き） */
   H.drawTailRotor = function (ctx, alpha) {
@@ -589,6 +665,18 @@
           ctx.moveTo(0, 0); ctx.arc(0, 0, 1, a0, a0 + sw, false); ctx.closePath();
         }
         ctx.fill();
+        /* 回しすぎ：にじ色にきらきら */
+        var ov = Math.max(this.dizzy || 0, this.over || 0);
+        if (ov > 0.02) {
+          var RC = ['255,90,90', '255,190,60', '250,240,90', '90,220,120', '80,160,255', '190,120,255'];
+          for (var c6 = 0; c6 < 6; c6++) {
+            var a6 = -(this.psi * 0.5) + c6 * TAU / 6;
+            ctx.fillStyle = 'rgba(' + RC[c6] + ',' + (0.3 * ov * dens).toFixed(3) + ')';
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 0.98, a6, a6 + TAU / 6); ctx.closePath(); ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 * ov).toFixed(3) + ')'; ctx.lineWidth = 0.03;
+          ctx.beginPath(); ctx.arc(0, 0, 0.97, 0, TAU); ctx.stroke();
+        }
         ctx.restore();
       } else {
         /* ほぼ真横：うすい線 */
