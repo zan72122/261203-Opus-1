@@ -106,7 +106,7 @@
   sky.update = function (dt) {
     for (var i = 0; i < this.clouds.length; i++) {
       var c = this.clouds[i];
-      c.az += c.drift * dt;
+      c.az += c.drift * dt * (this.windK || 1);
       if (c.az > 95 * DEG) c.az -= 190 * DEG;
     }
   };
