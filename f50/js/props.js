@@ -203,6 +203,9 @@
     for (i = 0; i < 4; i++) { cx += poly[i][0] / 4; cy += poly[i][1] / 4; }
     var gp = poly.map(function (p) { return [p[0] + (p[0] - cx) * 0.12, p[1] + (p[1] - cy) * 0.25]; });
     hitPoly('cooler', 0, 60, gp);
+    /* 画面のはしで切れているとき（縦画面）：見えているところを広めにさわれるように */
+    var cxv = U.clamp(cx, 46, V.W - 46), cyv = U.clamp(cy, 46, V.H - 46);
+    if (Math.abs(cxv - cx) > 1 || Math.abs(cyv - cy) > 1) hitC('cooler', 0, 61, cxv, cyv, 90);
     var f = G.frostC;
     if (!icicles) {
       icicles = [];

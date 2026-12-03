@@ -609,7 +609,7 @@
       }
     } else {
       /* とても長くほうっておくと、自然に霜がとけて動きだす（たたいて落とすほうが早い） */
-      G.frostC -= dt * 0.008;
+      G.frostC -= dt * 0.016;
       G.boost = 0;
       if (G.frostC < 0.42) { G.running = true; G.frostC = 0.3; emit('restart'); }
     }

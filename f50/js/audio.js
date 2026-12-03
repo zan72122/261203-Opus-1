@@ -6,7 +6,8 @@
   var SEI = g.SEI, U = SEI.U;
   var A = SEI.audio = { ok: false };
   var ac, master, dry, rev, white, brown, fanG, fanF, humG, airG, motorG, motorO;
-  var bubT = 0, crkT = 0, pingT = 0, dripT = 3, chainT = 0, ambT = 4;
+  var pourG, pourF, drainG, spillG, snowG;
+  var bubT = 0, crkT = 0, pingT = 0, dripT = 3, chainT = 0, ambT = 4, pourT = 0, gurT = 0, spillT2 = 0, snowT = 0;
   /* C のペンタトニック（高いところ） */
   var NOTES = [1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093, 2349.3, 2637, 3136];
 
@@ -70,6 +71,11 @@
       var m2g = ac.createGain(); m2g.gain.value = 0.3;
       motorO.connect(mf); mo2.connect(m2g); m2g.connect(mf); mf.connect(motorG); motorG.connect(master);
       motorO.start(); mo2.start();
+      /* 水の音（蛇口・排水・あふれ）と雪の風：ふだんは無音 */
+      var pr = loop(white, 'bandpass', 1300, 0.7, 0); pourG = pr.g; pourF = pr.f;
+      drainG = loop(brown, 'bandpass', 380, 1.1, 0).g;
+      spillG = loop(white, 'highpass', 2400, 0.5, 0).g;
+      snowG = loop(white, 'bandpass', 5200, 0.8, 0).g;
       A.ok = true;
     } catch (e) { A.ok = false; }
   };
@@ -140,6 +146,89 @@
     });
   }
 
+  function gurgle(t, peak) { var f = 140 + Math.random() * 160; tone(t, f, peak, 0.006, 0.08 + Math.random() * 0.06, 'sine', false, f * (1.6 + Math.random())); }
+  function slide(t, f1, f2, peak, dur, type) { tone(t, f1, peak, 0.01, dur, type || 'sine', true, f2); }
+  function splash(t, big) {
+    noiseHit(t, 'lowpass', big ? 1400 : 2200, 0.6, big ? 0.16 : 0.08, 0.005, big ? 0.7 : 0.3, true, big ? 260 : 600);
+    noiseHit(t, 'bandpass', 2600, 0.9, big ? 0.06 : 0.04, 0.003, big ? 0.35 : 0.15, false);
+    for (var k = 0; k < (big ? 8 : 4); k++) bubble(t + 0.05 + Math.random() * (big ? 0.6 : 0.3), 0.025);
+  }
+  function chime(t, ns, peak, gap, mul) { ns.forEach(function (n, j) { bell(t + j * gap, NOTES[n] * (mul || 1), peak, 1.2); }); }
+  /* 新しい遊びの音（どれも、やさしく、こわくない音） */
+  function newSound(ev, now) {
+    var k, it = ev.it;
+    switch (ev.type) {
+      case 'faucet': case 'fill': tone(now, 760, 0.03, 0.01, 0.12, 'triangle', false, 1150); return true;
+      case 'drainTap': noiseHit(now, 'bandpass', 3200, 1.5, 0.05, 0.001, 0.03, false); tone(now, 520, 0.03, 0.002, 0.08, 'triangle'); return true;
+      case 'drop': tone(now, 640, 0.03, 0.004, 0.07, 'sine', false, 1250); return true;
+      case 'dropIn': drip(now, 0.05); tone(now + 0.01, 420, 0.03, 0.003, 0.1, 'sine', true, 260); return true;
+      case 'dropOn': tone(now, 900, 0.035, 0.003, 0.08, 'sine', true, 700); return true;
+      case 'toyGo': slide(now, 320, 980, 0.04, 0.28); return true;
+      case 'toyHome': case 'toyBack': slide(now, 900, 420, 0.035, 0.25); return true;
+      case 'toyFreeze': for (k = 0; k < 6; k++) crackle(now + Math.random() * 0.3, 0.05); bell(now + 0.2, NOTES[6], 0.025, 1.0); return true;
+      case 'splash':
+        if (ev.dry) { tone(now, 170, 0.08, 0.003, 0.14, 'sine', false, 110); noiseHit(now, 'lowpass', 700, 0.6, 0.05, 0.002, 0.08, false); }
+        else splash(now, !!ev.big);
+        return true;
+      case 'overflow': for (k = 0; k < 5; k++) drip(now + k * 0.09 + Math.random() * 0.05, 0.035); return true;
+      case 'stall':
+        /* ぷしゅー…（止まった）：やわらかい下がり音 */
+        noiseHit(now, 'bandpass', 1600, 0.8, 0.07, 0.05, 1.1, true, 300);
+        slide(now + 0.05, 420, 210, 0.03, 0.9);
+        return true;
+      case 'knock':
+        clank(now, 0.035);
+        for (k = 0; k < (ev.n || 3); k++) crackle(now + 0.03 + Math.random() * 0.2, 0.06);
+        return true;
+      case 'restart':
+        slide(now, 110, 220, 0.05, 0.9, 'triangle');
+        chime(now + 0.3, [2, 4, 7], 0.03, 0.12);
+        return true;
+      case 'snowOn': chime(now, [3, 5, 6, 8], 0.025, 0.08, 1.5); return true;
+      case 'snowOff': chime(now, [8, 6, 5], 0.018, 0.1, 1.5); return true;
+      case 'button': noiseHit(now, 'bandpass', 2400, 2, 0.05, 0.001, 0.025, false); tone(now, 1180, 0.025, 0.002, 0.06, 'square'); return true;
+      case 'buttonNo': tone(now, 330, 0.03, 0.004, 0.1, 'triangle'); return true;
+      case 'mop': noiseHit(now, 'bandpass', 1700, 0.9, 0.07, 0.02, 0.18, false); noiseHit(now + 0.2, 'bandpass', 1500, 0.9, 0.05, 0.02, 0.16, false); return true;
+      case 'crackRink': for (k = 0; k < 5; k++) crackle(now + Math.random() * 0.15, 0.08); bell(now + 0.05, NOTES[1], 0.025, 0.8); return true;
+      case 'scoop': noiseHit(now, 'highpass', 2600, 0.7, 0.06, 0.005, 0.1, false); for (k = 0; k < 3; k++) crackle(now + Math.random() * 0.08, 0.05); return true;
+      case 'crack':
+        for (k = 0; k < (ev.soft ? 4 : 8); k++) crackle(now + Math.random() * 0.12, ev.soft ? 0.07 : 0.1);
+        bell(now + 0.02, NOTES[(Math.random() * 4 + 4) | 0] * 1.5, 0.02, 0.6);
+        return true;
+      case 'shatter':
+        /* しゃらーん（ガラスのような、やわらかい音の雨） */
+        for (k = 0; k < 10; k++) bell(now + k * 0.05 + Math.random() * 0.04, NOTES[(Math.random() * NOTES.length) | 0] * 1.5, 0.018, 0.9);
+        for (k = 0; k < 10; k++) crackle(now + Math.random() * 0.3, 0.07);
+        return true;
+      case 'squeak': tone(now, 1300, 0.04, 0.01, 0.16, 'triangle', false, 1750); tone(now + 0.15, 1650, 0.03, 0.01, 0.12, 'triangle', false, 1200); return true;
+      case 'pop': tone(now, 520, 0.07, 0.002, 0.12, 'sine', true, 260); noiseHit(now, 'bandpass', 1200, 1, 0.05, 0.001, 0.05, false); chime(now + 0.12, [4, 6], 0.02, 0.08); return true;
+      case 'bounce': tone(now, 200, 0.07, 0.004, 0.22, 'sine', false, 130); tone(now + 0.02, 300, 0.03, 0.004, 0.18, 'sine', false, 420); return true;
+      case 'knockIce': tone(now, 1800, 0.03, 0.001, 0.06, 'sine', true); tone(now, 2950, 0.015, 0.001, 0.04, 'sine'); return true;
+      case 'ripple': drip(now, 0.03); return true;
+      case 'stir': for (k = 0; k < 4; k++) bubble(now + Math.random() * 0.15, 0.03); return true;
+      case 'away': whoosh(now, 0.05, 0.8); return true;
+      case 'lower': case 'clunk': clank(now, 0.04); return true;
+      case 'filled': bell(now, NOTES[2], 0.02, 0.8); return true;
+      case 'hollow': for (k = 0; k < 8; k++) gurgle(now + k * 0.07 + Math.random() * 0.04, 0.045); return true;
+      case 'drainDry': noiseHit(now, 'bandpass', 800, 1, 0.03, 0.01, 0.12, false); return true;
+      case 'gush':
+        noiseHit(now, 'lowpass', 1000, 0.6, ev.big ? 0.2 : 0.14, 0.03, 1.6, true, 240);
+        noiseHit(now, 'bandpass', 2100, 0.7, 0.07, 0.02, 1.0, false, 900);
+        for (k = 0; k < 10; k++) bubble(now + 0.1 + Math.random() * 1.0, 0.03);
+        return true;
+      case 'grade':
+        for (k = 0; k < (ev.grade || 0); k++) bell(now + 0.9 + k * 0.26, NOTES[3 + k * 2], 0.04, 1.4);
+        return true;
+      case 'stamp':
+        if (ev.isNew) chime(now + 0.2, [4, 6, 8], 0.03, 0.1, 1.0); else bell(now + 0.2, NOTES[6], 0.018, 0.8);
+        return true;
+      case 'tubFill': bubble(now, 0.03); return true;
+      case 'rink': for (k = 0; k < 6; k++) bell(now + k * 0.06, NOTES[8 - k] * 1.5, 0.018, 0.9); return true;
+    }
+    void it;
+    return false;
+  }
+
   /* ---------- 毎フレーム ---------- */
   A.update = function (dt, G) {
     if (!A.ok || ac.state !== 'running') return;
@@ -177,9 +266,29 @@
       ambT -= dt;
       if (ambT <= 0 && G.phase === 'after') { ambT = 4 + Math.random() * 5; bell(now, NOTES[(Math.random() * 5 + 3) | 0], 0.008, 1.2); }
     }
+    /* 機械が止まっている間は、うなりも静か */
+    humG.gain.setTargetAtTime(G.running ? 0.016 : 0.003, now, 0.5);
+    /* 蛇口の水：じゃーっ（水があるところへは、ときどき泡の音） */
+    var fl = U.sat(G.flow || 0);
+    pourG.gain.setTargetAtTime(0.06 * fl, now, 0.06);
+    pourF.frequency.setTargetAtTime(1100 + 500 * U.sat((G.level - 0.04) / 0.6), now, 0.3);
+    if (fl > 0.3) { pourT -= dt; while (pourT <= 0) { pourT += 0.05 + Math.random() * 0.1; bubble(now + Math.random() * 0.03, 0.012 * fl); } }
+    /* 排水コック：ごぼごぼ */
+    var dfl = U.sat(G.drainFlow || 0) * (G.level > 0.06 ? 1 : 0.2);
+    drainG.gain.setTargetAtTime(0.08 * dfl, now, 0.08);
+    if (dfl > 0.3) { gurT -= dt; while (gurT <= 0) { gurT += 0.08 + Math.random() * 0.14; gurgle(now + Math.random() * 0.03, 0.03 * dfl); } }
+    /* あふれた水：ちょろちょろ */
+    var sp = U.sat((G.spillT || 0) / 0.6);
+    spillG.gain.setTargetAtTime(0.03 * sp, now, 0.15);
+    if (sp > 0.2) { spillT2 -= dt; while (spillT2 <= 0) { spillT2 += 0.07 + Math.random() * 0.12; drip(now + Math.random() * 0.03, 0.012 * sp); } }
+    /* 雪：さらさらと、ときどき小さな鈴 */
+    snowG.gain.setTargetAtTime(G.snowOn ? 0.012 : 0, now, 0.5);
+    if (G.snowOn) { snowT -= dt; if (snowT <= 0) { snowT = 0.25 + Math.random() * 0.5; bell(now, NOTES[(Math.random() * 4 + 5) | 0] * 1.5, 0.006, 0.6); } }
+
     /* できごと */
     for (i = 0; i < G.ev.length; i++) {
       var ev = G.ev[i];
+      if (newSound(ev, now)) continue;
       if (ev.type === 'start') { whoosh(now, 0.16, 1.6); noiseHit(now, 'lowpass', 160, 0.7, 0.08, 0.3, 1.4, false); }
       else if (ev.type === 'surge') { whoosh(now + 0.01, 0.12, 1.0); for (k = 0; k < 4; k++) crackle(now + 0.1 + Math.random() * 0.4, 0.05); }
       else if (ev.type === 'puff') { whoosh(now, 0.07, 0.6); }
@@ -187,8 +296,16 @@
       else if (ev.type === 'release') { noiseHit(now, 'highpass', 3000, 0.5, 0.07, 0.15, 1.5, true); for (k = 0; k < 4; k++) drip(now + 0.3 + Math.random() * 1.2, 0.025); }
       else if (ev.type === 'lift') { clank(now, 0.07); }
       else if (ev.type === 'reveal') {
-        pad(now, [523.25, 783.99, 1318.51, 1975.5], 0.022, 1.4, 2.2, 3.5);
-        [5, 7, 6, 8].forEach(function (n, j) { bell(now + 0.25 + j * 0.22, NOTES[n], 0.035, 2.0); });
+        var gd = ev.grade || 2;
+        if (gd >= 2) {
+          pad(now, [523.25, 783.99, 1318.51, 1975.5], 0.022, 1.4, 2.2, 3.5);
+          [5, 7, 6, 8].forEach(function (n, j) { bell(now + 0.25 + j * 0.22, NOTES[n], 0.035, 2.0); });
+          if (gd >= 3) [3, 5, 6, 7, 8].forEach(function (n, j) { bell(now + 1.3 + j * 0.09, NOTES[n] * 1.5, 0.02, 1.4); });
+        } else {
+          /* いまいち：おどけた「ぽろろん」（かなしい音にはしない） */
+          [4, 2, 3, 5].forEach(function (n, j) { bell(now + 0.15 + j * 0.16, NOTES[n] * 0.5, 0.04, 0.9); });
+          pad(now, [392, 659.25], 0.012, 0.6, 0.8, 1.6);
+        }
       }
       else if (ev.type === 'sparkle') {
         var base = (Math.random() * 3) | 0;
