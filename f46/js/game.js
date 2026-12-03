@@ -48,9 +48,9 @@
     var por = V.portrait, d = Math.hypot(SH.x, SH.z);
     if (atQuay()) {
       /* 船を少し左に。右に車の列、左に船首のロープが入る広さ */
-      var hx = HB.C0[0], hz = HB.C0[1], o = shipSpanF(por ? 0.84 : 0.7);
+      var hx = HB.C0[0], hz = HB.C0[1], o = shipSpanF(por ? 0.78 : 0.7);
       F0 = Math.min(o.F, V.H * 2.2); D0 = Math.hypot(hx, hz);
-      tgt.F = F0; tgt.yaw = o.mid - Math.atan(((por ? 0.47 : 0.44) - 0.5) * V.W / tgt.F); tgt.pitch = pitchFor(por ? 0.5 : 0.56, tgt.F);
+      tgt.F = F0; tgt.yaw = o.mid - Math.atan(((por ? 0.43 : 0.44) - 0.5) * V.W / tgt.F); tgt.pitch = pitchFor(por ? 0.5 : 0.56, tgt.F);
       tgt.yaw += 0.004 * Math.sin(G.t * 0.21) * 1200 / cam.F;
       return 1.5;
     }
@@ -277,7 +277,9 @@
     G.ropeT += rdt;
     if (CA.busy() || RP.busy() || G.press || G.hornH) G.readyIdle = 0; else G.readyIdle += rdt;
     /* 車がまだ待っている（すべって戻った車など）：船尾のロープを付けなおして、坂を下ろす */
-    var more = CA.waitingAuto() > 0 && !G.pending && !G.tiltOn;
+    /* ずっとさわりつづけていても、しばらくしたら作業員と船長が進める（60秒以内に離岸） */
+    var push = G.roundT > 42 || G.pt > 12;
+    var more = CA.waitingAuto() > 0 && !G.pending && !G.tiltOn && G.roundT < 70;
     if (more) {
       G.reT += rdt;
       if (RP.tight('stern') === 0) {
@@ -286,10 +288,11 @@
       return;
     }
     G.reT = 0;
-    if (!G.pending && !G.tiltOn && RP.tight() > 0 && G.pt > ROPE_AUTO_START && G.ropeT > ROPE_GAP && G.t - G.kidRopeT > KID_ROPE_PAUSE && G.idleT > 1.2) {
+    if (!G.pending && !G.tiltOn && RP.tight() > 0 && G.pt > ROPE_AUTO_START && G.ropeT > ROPE_GAP && G.t - G.kidRopeT > (push ? 1.5 : KID_ROPE_PAUSE) && (G.idleT > 1.2 || push)) {
       RP.releaseNext(); G.ropeT = 0; log('rope-auto');
     }
-    if (!G.pending && !G.tiltOn && RP.tight() === 0 && G.readyIdle > AUTO_HORN_IDLE && G.idleT > 2) {
+    var calm = G.readyIdle > AUTO_HORN_IDLE && G.idleT > 2;
+    if (!G.pending && !G.tiltOn && RP.tight() === 0 && (calm || (push && G.ropeT > 1.5 && !G.press && !G.hornH && !RP.busy()))) {
       /* 船長の汽笛（ふつうの長さ） */
       A.play('horn', 1); FX.hornPuff(); GU.scare(); FX.dark = 1; FX.smokeRate = 9;
       departSignal('auto', 0.8);
@@ -322,7 +325,7 @@
         for (i = 0; i < CA.list.length; i++) if (CA.list[i].st === 'park') CA.list[i].blink = Math.max(CA.list[i].blink, 1.8);
       }
       /* しばらく直らなければ、乗組員がバラスト水で直す */
-      if (quay && G.tiltT > 12 && G.idleT > 4) {
+      if (quay && G.tiltT > 12 && (G.idleT > 4 || G.roundT > 40)) {
         G.tiltAuto -= dt;
         if (G.tiltAuto <= 0) { G.tiltAuto = 1.6; crewFix(); }
       }
@@ -522,8 +525,11 @@
     /* 船の上の方（汽笛）は、前を飛ぶカモメよりも先 */
     var onUpper = SH.hit(x, y).zone === 'upper';
     if (!onUpper && GU.tapAt(x, y)) { A.play('gull'); log('tap-gull'); return; }
-    if (FE.boats) { var b = FE.boats.pick(x, y); if (b) { FE.boats.toot(b); log('tap-boat'); return; } }
     var quay = G.phase === 'load' || G.phase === 'ready';
+    /* ロープの柱のすぐ近くなら、手前のタグボートよりロープを先に */
+    var near = (quay || G.phase === 'unberth') ? RP.pickSide(x, y) : null;
+    if (near && RP.pickD < 40) { ropeTap(near); return; }
+    if (FE.boats) { var b = FE.boats.pick(x, y); if (b) { FE.boats.toot(b); log('tap-boat'); return; } }
     if (quay || G.phase === 'unberth') {
       var v = CA.pick(x, y), side = RP.pickSide(x, y);
       if (v && side && RP.pickD < CA.pickD) v = null;
