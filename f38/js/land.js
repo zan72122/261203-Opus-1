@@ -490,10 +490,15 @@
   LD.drawLights = function (ctx, k, p, t) {
     var S = p.S, i, L;
     if (S < 0.85) return;
+    var lk = LD.lightK === undefined ? 1 : LD.lightK, lan = LD.lantern;
     for (i = 0; i < LD.lights.length; i++) {
       L = LD.lights[i];
       if (L.layer !== k) continue;
-      var a = U.sstep(L.on, L.on + 0.12, S);
+      var a = U.sstep(L.on - (lk > 1.1 ? 0.08 : 0), L.on + 0.12, S);
+      /* 電気が少ない夜は、ともる窓が少ない。停電の夜はランタンのゆれる小さな火 */
+      if (lk < 0.99) { var hsh = (i * 0.6180339) % 1; if (hsh > lk + 0.08) continue; }
+      if (lan) a *= 0.55 + 0.3 * Math.sin(t * 7.3 + i * 1.7) * Math.sin(t * 3.1 + i);
+      else if (lk > 1.1) a = Math.min(1.25, a * 1.2);
       if (a < 0.01) continue;
       var lamp = L.kind === 'lamp';
       if (L.kind === 'far') {
@@ -502,7 +507,7 @@
         continue;
       }
       var gr = Math.max(lamp ? 5 : 3.5, L.s * (lamp ? 6 : 4));
-      var col = lamp ? '255,214,150' : '255,190,110';
+      var col = lan ? '255,150,70' : lamp ? '255,214,150' : '255,190,110';
       var rg = ctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, gr);
       rg.addColorStop(0, 'rgba(' + col + ',' + (0.55 * a).toFixed(3) + ')');
       rg.addColorStop(1, 'rgba(' + col + ',0)');
