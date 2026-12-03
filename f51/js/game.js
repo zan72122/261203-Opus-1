@@ -94,7 +94,7 @@
     G.op.s = tr.s + G.gap; G.op.v = 17;
     G.D = 0; G.S = 0; G.u = 0; G.L = 0;
     G.doorT = 1; G.gate = 1; G.bounceT = 0;
-    G.pow = 0; G.powT = 0; G.brk = 0; G.brkHold = 0; G.backing = 0; G.backLeft = 0;
+    G.pow = 0; G.powT = 0; G.brk = 0; G.brkHold = 0; G.backing = 0; G.backLeft = 0; G.creep = false; G.creepTaps = 0;
     G.fault = null; G.ft = 0; G.knob = 0; G.knobAnim = 0; G.knobSpring = 0; G.goExtra = 0; G.knobDone = 0; G.answerT = 0; G.closeSnd = 0;
     G.heat = 0; G.over = 0; G.lean = 0; G.dragT = 0; G.drag = 0; G.curve = 0; G.vlim = 26; G.curveAhead = 0;
     G.auto = true; G.manual = false; G.idle = 0;
@@ -376,15 +376,24 @@
     var a = 0;
     if (G.autoGo >= 0) G.autoGo += dt;
     if (G.fault) {
+      G.creep = false;
       a = v > 0 ? -(G.fault === 'heat' ? 1.6 : 3) : 0;
     } else if (G.backLeft > 0 || G.held.back !== undefined) {
-      /* バック：ゆっくり */
+      /* バック：ゆっくり。止まる位置まで戻ったら、そこでぴたっと止まる */
       var vt = -1.3;
       tr.v = Math.max(vt, v - 1.5 * dt);
       G.backLeft -= dt;
       tr.s += tr.v * dt;
+      var eb = tr.s - stopS(G.stK);
+      if (eb <= 0 && eb > -3) { tr.s = stopS(G.stK); tr.v = 0; G.backLeft = 0; delete G.held.back; AU().clunk(); return; }
       if (G.backLeft <= 0 && G.held.back === undefined) G.backLeft = 0;
       return;
+    } else if (G.creep) {
+      /* よせる：ゆっくり進んで、止まる位置でぴたっと */
+      var dc = stopS(G.stK) - tr.s;
+      if (dc < 0.05 && v < 0.6) { tr.s += Math.max(0, dc); tr.v = 0; G.creep = false; G.pow = 0; return; }
+      var vc = Math.min(3.2, Math.sqrt(2 * 0.6 * Math.max(0, dc)) + 0.12);
+      a = v < vc ? 0.6 : -Math.min(1.5, (v - vc) / dt);
     } else if (G.auto) {
       a = autoAccel(dt);
       if (a === null) { G.drag = 0; G.lean = U.approach(G.lean, 0, 4, dt); return; }  /* 駅の止まる位置にぴたり */
@@ -799,6 +808,18 @@
     var tr = G.tr;
     if (G.tail) { deny(); return; }
     if (Math.abs(tr.v) < 0.3 && (tr.doors > 0.04 || G.gate > 0.04 || G.doorT > 0.5)) { safetyStop(); return; }
+    /* 駅の手前で止まりすぎたとき：1回押すと、止まる位置までゆっくり「よせて」ぴたっと止まる。
+       よせている途中にさらに何回も押すと、ふつうに走り出す（行きすぎたらバックで直す） */
+    if (G.creep) {
+      G.creepTaps++;
+      if (G.creepTaps < 2 && !repeat) { AU().notch(1); return; }
+      G.creep = false;
+    } else if (Math.abs(tr.v) < 0.3 && G.phase === 'play' && G.pow === 0 && G.e < -6 && G.e > -75 &&
+               !G.trip.opened[G.stK] && !(G.stK === G.k0 && G.D < R.LS * 0.5)) {
+      G.creep = true; G.creepTaps = 0; G.trip.adjusted = true;
+      G.pow = 1; G.brk = 0; G.brkHold = 0; AU().notch(1);
+      return;
+    }
     if (G.pow >= 4) { if (!repeat) AU().notch(4); return; }
     G.pow++; G.brk = 0; G.brkHold = 0;
     AU().notch(G.pow);
@@ -825,7 +846,7 @@
         goNotch(false);
         return;
       case 'brake':
-        manual(); G.held.brake = 0;
+        manual(); G.held.brake = 0; G.creep = false;
         G.pow = 0; G.brk = Math.max(G.brk, 1); G.brkHold = 0.35;
         AU().notch(-1);
         return;
