@@ -64,6 +64,8 @@
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     SK.draw(ctx, pal, t);
     SK.drawSun(ctx, pal);
+    /* 嵐の日は、空そのものを灰色に */
+    if (G.storm > 0.01) { ctx.fillStyle = 'rgba(122,130,142,' + (0.5 * G.storm).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, cam.hy + 8); }
     CL.draw(ctx, pal);
     FX.drawSky(ctx, pal, t);
     for (k = 0; k < LD.layers.length; k++) {

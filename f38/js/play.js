@@ -67,7 +67,7 @@
     q.x0 = x; q.y0 = y; q.x = x; q.y = y; q.t0 = now(); q.moved = 0; q.held = false; q.pushed = 0;
     if (q.kind === 'wind') q.tr = W.down(x, y);
     else if (q.kind === 'lever') PN.grab(x, y);
-    else if (q.kind === 'rotor') { var r = angAt(q.t, x, y); q.a = r.a; }
+    else if (q.kind === 'rotor') { var r = angAt(q.t, x, y); q.a = r.a; PL.lastRotor = G.t; }
     else if (q.kind === 'cloud') { q.c.held = true; }
     q.tm = now();
     PL.ptrs[id] = q;
@@ -189,8 +189,31 @@
       }
     }
   };
+  /* ローターの合図：しばらくローターにさわっていないと、光の点が羽根のまわりを時計回りに一周する */
+  PL.lastRotor = 0;
+  function rotorHint(ctx, t) {
+    if (!G.touched || G.phase === 'gale' || G.S > 0.9 || G.fade > 0) return;
+    var idle = G.t - Math.max(PL.lastRotor, G.lastTouch > G.t - 3 ? G.t - 15 : 0);
+    if (G.t < 18 || idle < 18) return;
+    var per = 11, u = (G.t % per) / 2.6;
+    if (u > 1) return;
+    var T = (TB.byLayer[4] || [])[0];
+    if (!T || T.mode !== 'ok') return;
+    var h = TB.hubScreen(T, tmpH), R = TB.R * cam.f / T.z * 0.72, a0 = 2.2;
+    var fade = Math.sin(Math.PI * u);
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 14; i++) {
+      var k = u - i * 0.018;
+      if (k < 0) break;
+      var a = a0 - k * U.TAU;
+      var x = h.x + Math.cos(a) * R, y = h.y - Math.sin(a) * R, w = 1 - i / 14;
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * fade * w).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(x, y, 3 + 6 * w, 0, U.TAU); ctx.fill();
+    }
+  }
   /* 長押し中の指の光 */
   PL.draw = function (ctx, t) {
+    rotorHint(ctx, t);
     for (var id in PL.ptrs) {
       var q = PL.ptrs[id];
       if (!q.held) continue;
