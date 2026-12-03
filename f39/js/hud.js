@@ -22,7 +22,7 @@
     var portrait = Hh > Wd * 1.1;
     var k = U.smooth(H.waitK);
     /* 駅：大きく（左より）。のりもの中：左下に小さく */
-    var cwA = Math.min(470 * u, Wd * (portrait ? 0.62 : 0.42)), cwB = Math.min(340 * u, Wd * (portrait ? 0.5 : 0.3));
+    var cwA = Math.min(470 * u, Wd * (portrait ? 0.62 : 0.42)), cwB = Math.min(380 * u, Wd * (portrait ? 0.56 : 0.33));
     var cw = U.lerp(cwB, cwA, k);
     var pxA = portrait ? Wd * 0.38 : Wd * 0.33, pyA = Hh * (portrait ? 0.46 : 0.30);
     var pxB = 24 * u + cwB * 0.6, pyB = Hh - 30 * u - cwB * 0.72;
@@ -550,8 +550,9 @@
       if (it.held) continue;
       var p = cartPos(it);
       var hop = 0;
-      if (G.phase === 'wait' && G.idle > 2.5) {
-        var ph = (G.t * 0.7 - i * 0.35) % (P.cart.length * 0.35 + 1.2);
+      var inv = G.invite !== undefined && G.t - G.invite < 1.6;
+      if (G.phase === 'wait' && (G.idle > 2.5 || inv)) {
+        var ph = inv ? (G.t - G.invite) * 2 - i * 0.18 : (G.t * 0.7 - i * 0.35) % (P.cart.length * 0.35 + 1.2);
         if (ph > 0 && ph < 0.35) hop = Math.sin(ph / 0.35 * Math.PI) * 10 * u;
       }
       drawItemAt(c, it, p.x, p.y - hop, p.s, 0, true);
@@ -698,6 +699,11 @@
     /* ふち */
     rr(c, -half, top, cw, ch, rad);
     c.strokeStyle = rgb(U.mul(col, 0.7)); c.lineWidth = 2.5 * u; c.stroke();
+    /* じっと おさえている（ゆれが しずまる） */
+    if (G.calm) {
+      c.strokeStyle = 'rgba(255,255,255,' + (0.5 + 0.2 * Math.sin(G.t * 6)).toFixed(3) + ')'; c.lineWidth = 7 * u;
+      rr(c, -half - 6 * u, top - 6 * u, cw + 12 * u, ch + 12 * u, rad + 6 * u); c.stroke();
+    }
     /* 安全停止の黄色いランプ（やさしく点めつ） */
     if (G.phase === 'safety') {
       var on = (G.t * 2.2) % 1 < 0.55;

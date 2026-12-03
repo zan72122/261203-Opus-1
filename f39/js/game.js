@@ -208,8 +208,10 @@
   G.canStop = function () { return G.sA > 50 && G.sA < R.L - 50; };
   /* 景色をさわった（HUD の外） */
   G.tap = function (x, y) {
-    G.taps++; G.touch();
-    if (G.phase === 'wait' && G.t > 0.6) { depart(1); return; }
+    G.taps++;
+    /* 駅：景色をさわっても出発しない（荷物が ぴょんと はねて さそう）。さわらずにいると 8秒で出発 */
+    if (G.phase === 'wait') { waveA(); G.emit('wave'); G.invite = G.t; return; }
+    G.touch();
     if (G.phase === 'view' && G.pt > 6) { G.k = Math.max(G.k, 0.7); depart(-1); return; }
     /* それ以外：乗っている人が手をふる */
     waveA();
@@ -224,7 +226,12 @@
   G.go = function () {
     switch (G.phase) {
       case 'wait': if (G.t > 0.6) depart(1); break;
-      case 'stop': case 'scenic': G.resume(); break;
+      case 'stop':
+        /* もどる途中（向きをかえて止まっている所）なら、もどるのをやめて のぼる */
+        if (G.prev && G.prev.auto) { if (G.prev.phase === 'back') G.prev = { phase: 'up', pt: 99, dir: 1, auto: true }; }
+        else G.resume();
+        break;
+      case 'scenic': G.resume(); break;
       case 'back': turnTo('up', 1); break;
       case 'arrive': if (G.pt > 3) { G.k = Math.max(G.k, 0.7); depart(-1); } break;
       case 'view': G.k = Math.max(G.k, 0.7); depart(-1); break;
@@ -358,7 +365,7 @@
     var pA = R.pose(G.cabA.s);
     switch (G.phase) {
       case 'wait':
-        G.hint = U.sstep(2.5, 4, G.pt) * (G.touched ? U.sstep(4, 6, G.idle) : 1);
+        G.hint = 0;
         tgt = camWait(G.pt);
         /* さわらずにいると出発（積んでいる時は 長めに待つ。重すぎる間は出ない） */
         if (!G.touched && G.pt > G.autoT) depart(1);
