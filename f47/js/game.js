@@ -22,7 +22,12 @@
   var wpA = {}, wpB = {};
 
   /* 潜水艦が動ける横の範囲（ふつう／のぞきに行くとき） */
-  function xr() { var hw = O.halfW(SUB.Z); return { min: -hw * 0.52, max: hw * 0.92, smin: -hw * 0.64, smax: hw * 1.2 }; }
+  function xr() {
+    var hw = O.halfW(SUB.Z), vmin = -hw + 46, vmax = hw - 40;
+    if (vmin > vmax) vmin = vmax = (vmin + vmax) / 2;
+    /* min/max：潜っているとき、smin/smax：潜望鏡でのぞきに行くとき、vmin/vmax：海の上（船ぜんたいが見える所） */
+    return { min: -hw * 0.52, max: hw * 0.92, smin: -hw * 0.64, smax: hw * 1.2, vmin: vmin, vmax: vmax };
+  }
 
   G.init = function () {
     G.round = (G.round || 0) + 1;
@@ -61,7 +66,10 @@
     return 'sea';
   };
   /* 指をはなしたとき（長押しでも、なでたのでもない） */
-  G.up = function (kind) { if (kind === 'sub') hornTap(); };
+  G.up = function (kind, x) {
+    if (kind === 'sub') hornTap();
+    else if (kind === 'sea' && G.phase === 'surfaced') cruiseTo(x);
+  };
   /* 長押し：空気を抜いて潜る */
   G.holdStart = function (kind) {
     if (kind !== 'sea' && kind !== 'sub') return false;
@@ -144,10 +152,13 @@
       P.blow(G.deep ? 9 : 5);
       A.bubbles(near, pan);
     } else if (G.phase === 'surfaced') {
-      /* 海の上：さわった所へ進む */
-      G.tx = U.clamp(Xs + 10, R.min, R.max);
-      A.bubbles(near * 0.6, pan);
+      A.bubbles(near * 0.6, pan);   /* 進む先は指をはなした時に決める（なでるのと区別） */
     } else A.bubbles(near, pan);
+  }
+  /* 海の上：さわった所へ進む */
+  function cruiseTo(x) {
+    var R = xr();
+    G.tx = U.clamp((x - cam.cx) * SUB.Z / cam.f + 10, R.vmin, R.vmax);
   }
   function hornTap() {
     if (G.t - G.horn < 1.1) return;
@@ -211,7 +222,7 @@
     }
     G.taps.length = 0; G.slowRise = false; G.hoverWait = 0;
   }
-  function toSurfaced() { G.phase = 'surfaced'; G.tx = SUB.X; G.cruiseV = 0; }
+  function toSurfaced() { var R = xr(); G.phase = 'surfaced'; G.tx = U.clamp(SUB.X, R.vmin, R.vmax); G.cruiseV = 0; }
 
   /* ---------- 緊急浮上の動き（時刻 T のキーフレームをなめらかにつなぐ） ---------- */
   var KT = [0, 0.8, 1.5, 2.2, 2.75, 3.25, 3.55, 4.25, 5.05, 6.0, 7.2, 9];
@@ -420,7 +431,7 @@
       if (SUB.Y > YOK) { G.deep = false; A.chime(); G.hover = 0; G.hoverWait = 0; }
     }
     /* 横：目当ての所へ（深すぎるときは、見えないので動けない） */
-    var spd = G.deep ? 0 : (SUB.Y < -30 ? 2.2 : 3.2), dx = G.tx - SUB.X, mv = U.clamp(dx, -spd * dt, spd * dt);
+    var spd = G.deep ? 0 : G.sneak ? 5 : (SUB.Y < -30 ? 2.2 : 3.2), dx = G.tx - SUB.X, mv = U.clamp(dx, -spd * dt, spd * dt);
     SUB.X += mv;
     var vx = mv / Math.max(dt, 1e-4);
     SUB.th = U.approach(SUB.th, 0.06 + 0.05 * U.clamp(G.vy / 2.5, -1.6, 1), 1.2, dt);

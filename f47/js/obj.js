@@ -159,7 +159,7 @@
       /* ぴょんと跳ねる */
       if (o.hop > 0 || o.hopV > 0) { o.hopV -= 9.81 * dt; o.hop += o.hopV * dt; if (o.hop < 0) { o.hop = 0; o.hopV = 0; } }
       o.boop = Math.max(0, o.boop - dt);
-      if (o.flip > 0) { o.flipT += dt; if (o.flipT > 45 && o.flip >= 1) O.unflip(o, true); }
+      if (o.flip > 0) { o.flipT += dt; if (o.flipT > 25 && o.flip >= 1) O.unflip(o, true); }
       if (o.flipping) { o.flip = Math.max(0, o.flip - dt * 1.6); if (o.flip <= 0) o.flipping = false; }
       if (o.kind === 'sail') { o.tack = U.approach(o.tack, o.tackT, 1.6, dt); o.bx += 0.25 * dt * (o.tackT > 0 ? 1 : -1); if (Math.abs(o.bx) > halfW(o.bz) * 1.2) o.tackT = o.bx > 0 ? -1 : 1; }
       if (o.fm) {
@@ -751,7 +751,8 @@
   /* ---------- カモメ ---------- */
   function drawGull(ctx, gl, t) {
     var sc = cam.f / gl.Z, x = cam.px(gl.X, gl.Z), y = cam.py(gl.Y, gl.Z);
-    var k = Math.max(1, 13 / (1.4 * sc)) * sc;
+    /* 小さな子にも見えるよう、止まっているときは大きめに */
+    var k = gl.st === 'perch' ? Math.max(1.7 * sc, 24) : Math.max(1.4 * sc, 15);
     ctx.save(); ctx.translate(x, y); ctx.scale(k * gl.look * -1, k);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (gl.st === 'perch') {

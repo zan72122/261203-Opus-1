@@ -45,8 +45,8 @@
   function autoTap(dt) {
     atT -= dt; if (atT > 0) return;
     atT = auto === 'fast' ? 0.15 : 0.9;
-    var kind = G.down(Math.random() * cam.W, Math.random() * cam.H);
-    G.up(kind);
+    var ax = Math.random() * cam.W, kind = G.down(ax, Math.random() * cam.H);
+    G.up(kind, ax);
   }
   function step(dt) {
     if (auto) autoTap(dt);
@@ -129,7 +129,7 @@
     if (!q) return;
     delete ptrs[e.pointerId];
     if (q.hold) G.holdEnd(q.kind);
-    else if (!q.stroke) G.up(q.kind);
+    else if (!q.stroke) G.up(q.kind, q.x0, q.y0);
   }
   canvas.addEventListener('pointerup', endPtr);
   canvas.addEventListener('pointercancel', endPtr);
