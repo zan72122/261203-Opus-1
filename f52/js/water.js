@@ -17,7 +17,8 @@
   var NP = 420, P = {
     x: new Float32Array(NP), y: new Float32Array(NP), z: new Float32Array(NP),
     vx: new Float32Array(NP), vy: new Float32Array(NP), vz: new Float32Array(NP),
-    age: new Float32Array(NP), on: new Uint8Array(NP), shed: new Float32Array(NP), seq: new Float32Array(NP)
+    age: new Float32Array(NP), on: new Uint8Array(NP), shed: new Float32Array(NP), seq: new Float32Array(NP),
+    pw: new Float32Array(NP), fog: new Uint8Array(NP)
   };
   var head = 0, emitAcc = 0, seqN = 0;
   /* ---- しずく ---- */
@@ -39,15 +40,28 @@
   W.open = 0;          /* 開いているか（目標） */
   W.hitRate = 0; W.mist = 0; W.flow = 0;
   W.land = { x: 15, z: 18, n: 0 };
+  /* 遊びのための水の性質 */
+  W.power = 1;         /* 水の勢い（ポンプの圧）。0.62 弱い・1 ちょうど・1.28 強い・1.55 強すぎ */
+  W.fog = 0;           /* 1：霧のノズル（ひろがる・遠くへ届かない・霧がたくさん） */
+  W.pulse = 0;         /* 連打のあと：水がおだんごになって出る残り時間 */
+  W.leak = null;       /* ホースが外れたとき、外れた口 {x,y,z} から水がふき出す */
+  W.hit = null;        /* 物への当たり判定 (x,y,z,pw,fog) → true で、そこでしぶき */
+  W.onLand = null;     /* 地面に落ちたとき (x,z,pw,fog) */
+  W.bowAmt = 0;        /* 霧が虹の角度（太陽と反対の点から約42°）にある量 */
+  W.landed = 0;        /* 落ちた水の量（水たまりの目安） */
 
   W.reset = function () {
     P.on.fill(0); Dp.life.fill(0); M.life.fill(0); M.age.fill(0);
     W.pressure = 0; W.open = 0; emitAcc = 0; W.mist = 0; W.hitRate = 0;
     W.land.n = 0; W.spread = 0; W.spreadT = 0;
+    W.power = 1; W.fog = 0; W.pulse = 0; W.leak = null; W.bowAmt = 0; W.landed = 0; leakAcc = 0;
   };
 
   /* 空気の抵抗：水柱はちぎれるほど強くなる */
   function kOf(age) { var s = U.sat(age / 1.05); s = s * s * (3 - 2 * s); return 0.006 + 0.07 * s; }
+  /* 霧のノズルの水は、すぐにちぎれて止まりやすい */
+  function kP(i, a) { return P.fog[i] ? kOf(a * 2.4 + 0.45) * 1.35 : kOf(a); }
+  var leakAcc = 0, gap = false;
 
   /* ---- ねらい：射程の表（高さ h から、仰角ごとの水平の距離） ---- */
   var rangeTab = [], tabH = -1;
@@ -61,16 +75,18 @@
     return x;
   }
   W.range = function (h, pitchDeg) {
+    h = Math.max(0.3, h);
     if (Math.abs(h - tabH) > 0.5) {
       tabH = h; rangeTab.length = 0;
-      for (var p = -40; p <= 20; p += 4) rangeTab.push([p, simRange(h, p * D, V0)]);
+      for (var p = -80; p <= 20; p += 4) rangeTab.push([p, simRange(h, p * D, V0)]);
     }
     return rangeTab;
   };
-  /* 地面の点 (tx, tz) に落とすための向き */
-  W.aimAt = function (nz, tx, tz) {
+  /* 地面の点 (tx, tz)（高さ ty）に落とすための向き。勢いは「ちょうど」の圧で考える
+     （だから、弱いと手前に落ち、強いと向こうへ飛びこす） */
+  W.aimAt = function (nz, tx, tz, ty) {
     var dx = tx - nz.x, dz = tz - nz.z, R = Math.sqrt(dx * dx + dz * dz);
-    var yaw = Math.atan2(-dz, dx), tab = W.range(nz.y, 0);
+    var yaw = Math.atan2(-dz, dx), tab = W.range(nz.y - (ty || 0), 0);
     R = U.clamp(R, tab[0][1], tab[tab.length - 1][1]);
     var pitch = tab[tab.length - 1][0];
     for (var i = 1; i < tab.length; i++) {
@@ -79,17 +95,22 @@
     return { yaw: yaw, pitch: pitch * D };
   };
 
-  function emit(nz, n, dtFrac) {
+  function emit(nz, n, dtFrac, fog, pw, sp0) {
     var i = head; head = (head + 1) % NP;
     /* ノズルの向きのゆれは、なめらかに変わる（水柱がぎざぎざにならないように） */
     var tt = W.clock || 0;
-    var sp = V0 * (0.25 + 0.75 * W.pressure) * (1 + 0.008 * Math.sin(tt * 5.1) + rnd.gauss() * 0.002);
+    var sp = (sp0 || V0 * pw * (0.25 + 0.75 * W.pressure)) * (1 + 0.008 * Math.sin(tt * 5.1) + rnd.gauss() * 0.002);
     var jx = 0.004 * Math.sin(tt * 3.7 + 1) + 0.002 * Math.sin(tt * 9.3), jy = 0.005 * Math.sin(tt * 4.3) + 0.002 * Math.sin(tt * 11.1 + 2),
       jz = 0.004 * Math.sin(tt * 3.1 + 4) + rnd.gauss() * 0.0008;
+    /* 強すぎると水柱がふるえる */
+    var sh = U.sat((pw - 1.3) * 3) * 0.02;
+    jx += sh * Math.sin(tt * 31); jy += sh * Math.sin(tt * 27 + 1);
+    if (fog) { jx += rnd.gauss() * 0.17; jy += rnd.gauss() * 0.17; jz += rnd.gauss() * 0.17; sp *= 0.6 * rnd.range(0.8, 1.12); seqN += 4; }
     P.vx[i] = (nz.dx + jx) * sp; P.vy[i] = (nz.dy + jy) * sp; P.vz[i] = (nz.dz + jz) * sp;
     P.x[i] = nz.x + P.vx[i] * dtFrac; P.y[i] = nz.y + P.vy[i] * dtFrac - 0.5 * GRAV * dtFrac * dtFrac; P.z[i] = nz.z + P.vz[i] * dtFrac;
     P.vy[i] -= GRAV * dtFrac;
     P.age[i] = dtFrac; P.on[i] = 1; P.shed[i] = 0; P.seq[i] = seqN++;
+    P.pw[i] = pw; P.fog[i] = fog ? 1 : 0;
   }
   function addDrop(x, y, z, vx, vy, vz, sz, k, splash, life) {
     var i = dHead; dHead = (dHead + 1) % ND;
@@ -119,26 +140,39 @@
       if (!P.on[i]) continue;
       var a = P.age[i];
       for (var sb = 0; sb < nsub; sb++) {
-        var k = kOf(a + sb * h), rx = P.vx[i] - wx, ry = P.vy[i] - wy, rz = P.vz[i] - wz, sp = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        var k = kP(i, a + sb * h), rx = P.vx[i] - wx, ry = P.vy[i] - wy, rz = P.vz[i] - wz, sp = Math.sqrt(rx * rx + ry * ry + rz * rz);
         P.vx[i] -= k * sp * rx * h; P.vy[i] -= (GRAV + k * sp * ry) * h; P.vz[i] -= k * sp * rz * h;
         P.x[i] += P.vx[i] * h; P.y[i] += P.vy[i] * h; P.z[i] += P.vz[i] * h;
       }
       P.age[i] = a + dt;
       /* ちぎれて、しずくを落とす */
-      var shedRate = 7.5 * U.sstep(0.28, 1.3, a);
+      var fg = P.fog[i];
+      var shedRate = fg ? 9 * U.sstep(0.02, 0.25, a) : 7.5 * U.sstep(0.28, 1.3, a);
       P.shed[i] += shedRate * dt;
       while (P.shed[i] >= 1) {
         P.shed[i] -= 1;
-        var spr = 0.6 + 2.2 * U.sat(a / 2.4);
+        var spr = fg ? 1.2 + 1.5 * U.sat(a / 1.2) : 0.6 + 2.2 * U.sat(a / 2.4);
         addDrop(P.x[i] + rnd.gauss() * 0.3, P.y[i] + rnd.gauss() * 0.3, P.z[i] + rnd.gauss() * 0.3,
           P.vx[i] * 0.85 + rnd.gauss() * spr, P.vy[i] * 0.85 + rnd.gauss() * spr, P.vz[i] * 0.85 + rnd.gauss() * spr,
           rnd.range(0.025, 0.06), rnd.range(0.18, 0.4), 0, 6);
       }
-      /* 落ちていく水柱のまわりの細かい霧 */
-      if (a > 1.5 && rnd() < dt * 1.3) addMist(P.x[i], P.y[i], P.z[i], 1.8, 0.05, rnd.range(5, 8));
+      /* 落ちていく水柱のまわりの細かい霧（霧のノズルはずっと多い） */
+      if (fg ? a > 0.25 && rnd() < dt * 2.6 : a > 1.5 && rnd() < dt * 1.3) addMist(P.x[i], P.y[i], P.z[i], fg ? 2.3 : 1.8, fg ? 0.07 : 0.05, rnd.range(5, 9));
+      /* 物に当たる（的・看板・植木・消防車・隊員・木…） */
+      if (W.hit && P.y[i] < 13 && W.hit(P.x[i], P.y[i], P.z[i], P.pw[i], fg, P.vx[i], P.vz[i])) {
+        P.on[i] = 0; hits += 2;
+        for (var s2 = 0; s2 < 4; s2++) {
+          var an2 = rnd() * U.TAU, hv2 = rnd.range(0.6, 2.4) * (0.6 + 0.5 * P.pw[i]);
+          addDrop(P.x[i], P.y[i], P.z[i], Math.cos(an2) * hv2 - P.vx[i] * 0.08, rnd.range(1.0, 3.4), Math.sin(an2) * hv2, rnd.range(0.02, 0.045), 0.35, 1, 1.3);
+        }
+        if (rnd() < 0.3) addMist(P.x[i], P.y[i] + 0.3, P.z[i], rnd.range(1.2, 2.0), 0.06, rnd.range(4, 7));
+        continue;
+      }
       if (P.y[i] <= 0) {
         P.on[i] = 0; hits += 3;
         var lx = P.x[i], lz = P.z[i];
+        W.landed += 1;
+        if (W.onLand) W.onLand(lx, lz, P.pw[i], fg);
         W.land.x = U.lerp(W.land.x, lx, 0.05); W.land.z = U.lerp(W.land.z, lz, 0.05); W.land.n++;
         GR.wetAt(lx + rnd.gauss() * 0.6, lz + rnd.gauss() * 0.6, rnd.range(1.4, 2.4), 0.16);
         for (var s = 0; s < 6; s++) {
@@ -150,10 +184,32 @@
     }
     /* 出す（すでに飛んでいる水を動かしたあとで。フレームの中で出た時刻のぶんだけ先へ置く） */
     var rate = 58 * U.sat(W.pressure * 3);
-    W.flow = U.sat(W.pressure * 1.5);
-    if (nz && rate > 0) {
+    W.flow = U.sat(W.pressure * 1.5) * (0.75 + 0.25 * W.power);
+    /* 連打のあと：水は「ドッ、ドッ」とおだんごになって出る */
+    var gate = true;
+    if (W.pulse > 0) {
+      W.pulse -= dt;
+      gate = Math.sin(W.clock * U.TAU * 2.4) > 0.15;
+      if (gate) rate *= 1.7;
+    }
+    if (!gate) gap = true;
+    if (nz && rate > 0 && gate) {
+      if (gap) { seqN += 6; gap = false; }
       emitAcc += rate * dt;
-      while (emitAcc >= 1) { emitAcc -= 1; emit(nz, 0, Math.min(dt, emitAcc / rate)); }
+      while (emitAcc >= 1) { emitAcc -= 1; emit(nz, 0, Math.min(dt, emitAcc / rate), W.fog, W.power); }
+    }
+    /* 外れたホースの口から、くねくねとふき出す水 */
+    if (W.leak) {
+      var L = W.leak, lr = 34;
+      leakAcc += lr * dt;
+      while (leakAcc >= 1) {
+        leakAcc -= 1;
+        var th = W.clock * 1.7 + Math.sin(W.clock * 3.1) * 1.2, up = 0.75 + 0.2 * Math.sin(W.clock * 2.3);
+        var lnz = { x: L.x, y: L.y, z: L.z, dx: Math.cos(th) * (1 - up * 0.6), dy: up, dz: Math.sin(th) * (1 - up * 0.6) };
+        var ln = Math.sqrt(lnz.dx * lnz.dx + lnz.dy * lnz.dy + lnz.dz * lnz.dz);
+        lnz.dx /= ln; lnz.dy /= ln; lnz.dz /= ln;
+        emit(lnz, 0, Math.min(dt, leakAcc / lr), 0, 0.45, rnd.range(6.2, 7.6));
+      }
     }
     /* しずく */
     var wetBudget = 30;
@@ -193,8 +249,8 @@
         GR.wetAt(W.land.x + Math.cos(ang2) * rr * 1.1 - R * 0.2, W.land.z + Math.sin(ang2) * rr * 0.55 - R * 0.75, rnd.range(1.2, 3.0), 0.1);
       }
     }
-    /* 霧 */
-    var mist = 0;
+    /* 霧。太陽と反対の点から 42° 前後の所にある霧の量も数える（虹が見える量） */
+    var mist = 0, bow = 0, L0 = -SK.L[0], L1 = -SK.L[1], L2 = -SK.L[2];
     for (i = 0; i < NM; i++) {
       if (M.life[i] <= 0) continue;
       M.age[i] += dt;
@@ -202,9 +258,16 @@
       M.vx[i] = U.approach(M.vx[i], wx * 0.8, 0.5, dt); M.vy[i] = U.approach(M.vy[i], 0.12, 0.4, dt); M.vz[i] = U.approach(M.vz[i], wz * 0.8, 0.5, dt);
       M.x[i] += M.vx[i] * dt; M.y[i] += M.vy[i] * dt; M.z[i] += M.vz[i] * dt;
       M.r[i] += dt * 0.6;
-      mist += M.a[i] * (1 - M.age[i] / M.life[i]);
+      var am = M.a[i] * (1 - M.age[i] / M.life[i]);
+      mist += am;
+      var ex = M.x[i] - cam.ex, ey = M.y[i] - cam.ey, ez = M.z[i];
+      if (ez > 1) {
+        var cs = (ex * L0 + ey * L1 + ez * L2) / Math.sqrt(ex * ex + ey * ey + ez * ez), thd = Math.acos(U.clamp(cs, -1, 1)) / D - 41.5;
+        bow += am * Math.exp(-thd * thd / 9) * Math.min(2.5, M.r[i] * 0.5);
+      }
     }
     W.mist = mist;
+    W.bowAmt = bow;
   };
 
   /* ---------- 描く ---------- */
@@ -235,7 +298,7 @@
     return puffLit;
   }
   W.draw = function (ctx, lod, t) {
-    if (W.pressure <= 0 && !anyDrops()) return;
+    if (W.pressure <= 0 && !W.leak && !anyDrops() && !anyParcels()) return;
     cam.screen(ctx);
     var col = SK.lit([1, 1, 1], -0.3, 0.3, -0.9), shade = SK.lit([0.80, 0.85, 0.92], 0.2, -0.6, -0.6, 0.9);
     var cLit = U.css(col), cSh = U.css(shade), cCore = U.css(U.mix3(col, [1, 1, 1], 0.5));
@@ -245,12 +308,12 @@
       var pf = litPuff();
       for (j = 0; j < s.length; j++) {
         i = s[j];
-        var ag = P.age[i];
-        if (ag < 0.3) continue;
-        var al = 0.13 * U.sstep(0.3, 0.9, ag) * (1 - U.sstep(2.4, 4.6, ag));
+        var ag = P.age[i], fp = P.fog[i];
+        if (ag < (fp ? 0.03 : 0.3)) continue;
+        var al = fp ? 0.2 * U.sstep(0.03, 0.3, ag) * (1 - U.sstep(1.6, 3.6, ag)) : 0.13 * U.sstep(0.3, 0.9, ag) * (1 - U.sstep(2.4, 4.6, ag));
         if (al < 0.01) continue;
         cam.P(P.x[i], P.y[i], P.z[i], o);
-        var r = (0.35 + 1.9 * U.sstep(0.3, 3.2, ag)) * o.s;
+        var r = (fp ? 0.3 + 2.4 * U.sstep(0.03, 1.6, ag) : 0.35 + 1.9 * U.sstep(0.3, 3.2, ag)) * o.s;
         ctx.globalAlpha = al;
         ctx.drawImage(pf, o.x - r, o.y - r, r * 2, r * 2);
       }
@@ -269,6 +332,7 @@
       for (j = 0; j < s.length; j++) {
         i = s[j];
         var a = P.age[i], b = Math.min(18, Math.floor(a / 0.2));
+        if (P.fog[i]) { if (bin >= 0) ctx.stroke(); prev = -1; bin = -1; prevSeq = -9; continue; }
         cam.P(P.x[i], P.y[i], P.z[i], o);
         var cont = prev >= 0 && P.seq[i] - prevSeq < 2.5;
         if (!cont || b !== bin) {
@@ -295,7 +359,7 @@
         var started = false, pS = -9;
         for (j = 0; j < s.length; j++) {
           i = s[j];
-          var ag2 = P.age[i];
+          var ag2 = P.fog[i] ? 9 : P.age[i];
           if (ag2 < 0.35 || ag2 > 2.4 || P.seq[i] - pS > 2.5) { started = false; pS = P.seq[i]; if (ag2 < 0.35 || ag2 > 2.4) continue; }
           var wdt = (0.2 + 1.0 * U.sstep(0.1, 2.4, ag2)) * 0.55;
           var off = Math.sin(P.seq[i] * 0.21 + f * 1.7 + t * 2.3) * wdt * (f % 2 ? 1 : -0.8);
@@ -310,6 +374,7 @@
     /* 5. しずく：短い線（動きのぶれ） */
     drawDrops(ctx, cLit, lod);
   };
+  function anyParcels() { for (var i = 0; i < NP; i += 3) if (P.on[i]) return true; return false; }
   function anyDrops() { for (var i = 0; i < ND; i += 7) if (Dp.life[i] > 0) return true; return false; }
   function drawDrops(ctx, css, lod) {
     var stepI = lod > 0 ? 1 : 2;

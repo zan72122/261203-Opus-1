@@ -7,6 +7,7 @@
 
   var far = [], trees = [], treeSpr = [], treeKey = '', lamps = [], ridgeNoise = U.makeNoise(5);
   CT.lamps = lamps;
+  CT.trees = trees;
 
   CT.init = function (seed) {
     var r = U.rng(seed), x;

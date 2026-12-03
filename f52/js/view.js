@@ -48,7 +48,12 @@
     },
     set: function (fr) { cam.f = fr.f; cam.ox = fr.ox; cam.oy = fr.oy; },
 
+    /* rot：描いている物を、世界の x-y 面で (px,py) のまわりに回す（車が傾くとき）。ふだんは null */
+    rot: null,
+    setRot: function (a, px, py) { cam.rot = a ? { c: Math.cos(a), s: Math.sin(a), px: px, py: py } : null; },
     P: function (x, y, z, o) {
+      var r = cam.rot;
+      if (r) { var dx = x - r.px, dy = y - r.py; x = r.px + r.c * dx - r.s * dy; y = r.py + r.s * dx + r.c * dy; }
       var iz = 1 / z;
       o.x = cam.ox + cam.f * (x - cam.ex) * iz;
       o.y = cam.oy - cam.f * (cam.my * y - cam.ey) * iz;
@@ -57,8 +62,10 @@
     },
     /* 奥行き z の縦の面に、世界の (x, y)[m] で描けるようにする */
     plane: function (ctx, z) {
-      var s = cam.f / z, k = cam.k;
-      ctx.setTransform(k * s, 0, 0, -k * s * cam.my, k * (cam.ox - s * cam.ex + cam.tx), k * (cam.oy + s * cam.ey + cam.ty));
+      var s = cam.f / z, k = cam.k, a = k * s, d = -k * s * cam.my, e = k * (cam.ox - s * cam.ex + cam.tx), f = k * (cam.oy + s * cam.ey + cam.ty);
+      var r = cam.rot;
+      if (!r) { ctx.setTransform(a, 0, 0, d, e, f); return; }
+      ctx.setTransform(a * r.c, d * r.s, -a * r.s, d * r.c, a * (r.px - r.c * r.px + r.s * r.py) + e, d * (r.py - r.s * r.px - r.c * r.py) + f);
     },
     /* 画面の CSS px で描く */
     screen: function (ctx) { ctx.setTransform(cam.k, 0, 0, cam.k, cam.k * cam.tx, cam.k * cam.ty); },

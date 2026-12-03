@@ -69,6 +69,18 @@
   var wb = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
   GR.clearWet = function () { wetX.clearRect(0, 0, WW, WH); GR.wetAmt = 0; GR.maskDirty = true; wb.x0 = wb.y0 = 1e9; wb.x1 = wb.y1 = -1e9; };
 
+  /* 乾かす（排水口から水がひいていく）：a は 1 回でへらす割合 */
+  GR.dry = function (a) {
+    if (GR.wetAmt <= 0) return;
+    wetX.globalCompositeOperation = 'destination-out';
+    wetX.fillStyle = 'rgba(0,0,0,' + U.clamp(a, 0, 1).toFixed(3) + ')';
+    wetX.fillRect(0, 0, WW, WH);
+    wetX.globalCompositeOperation = 'source-over';
+    GR.wetAmt *= 1 - a;
+    if (GR.wetAmt < 0.002) GR.clearWet();
+    GR.maskDirty = true;
+  };
+
   /* 地面の点 (x, z) を半径 r[m] だけぬらす（a：濃さ） */
   GR.wetAt = function (x, z, r, a) {
     if (z < 1.8) return;
