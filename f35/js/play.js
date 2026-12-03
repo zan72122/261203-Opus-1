@@ -107,7 +107,7 @@
   const rows = () => S.bays[0].rows;
 
   /* 空の吊り具でつかめるもの（近いもの） */
-  function pickTarget(z) {
+  function pickTarget(z, far) {
     let best = null, bd = 1e9, open = false;
     const tr = stopTruck();
     const consider = (tg, lim) => {
@@ -118,9 +118,13 @@
       if (b.open) { if (d < bd) open = true; return; }
       if (d < bd) { bd = d; best = tg; open = false; }
     };
-    if (tr && tr.boxes.length) consider({ k: 'truck', t: tr }, 3.5);
-    for (let s = 0; s < P.ground.length; s++) if (P.ground[s].boxes.length) consider({ k: 'ground', s }, 2.3);
-    for (let r = 0; r < S.NR; r++) if (rows()[r].ok && S.topBox(r)) consider({ k: 'ship', r }, 1.8);
+    if (tr && tr.boxes.length) consider({ k: 'truck', t: tr }, far ? 99 : 3.5);
+    for (let s = 0; s < P.ground.length; s++) if (P.ground[s].boxes.length) consider({ k: 'ground', s }, far ? 99 : 2.3);
+    /* 船からは、なおすときだけ（傾いた箱・ふらつく列・高すぎる列）。積んだものを勝手におろさない */
+    for (let r = 0; r < S.NR; r++) {
+      const row = rows()[r], tb = row.ok && S.topBox(r);
+      if (tb && (tb.tilt || row.wob > 0 || row.h >= 8)) consider({ k: 'ship', r }, 1.8);
+    }
     if (!best && open) return 'open';
     return best;
   }
@@ -412,9 +416,10 @@
   function go(c, st) { c.st = st; c.stT = 0; }
   function setGoal(c, tg) {
     if (c.goal && (c.st === 'move' || (c.st === 'over' && c.vCur > 0.5)) && Math.abs(tZ(tg) - tZ(c.goal)) > 3) {
-      /* 行き先をすぐ変える → モーターが熱くなる */
-      c.heat += 0.3;
+      /* 行き先をすぐ何度も変える → モーターが熱くなる（ゆっくり変えるなら少しだけ） */
+      c.heat += G().t - (c.goalT || -9) < 1.6 ? 0.26 : 0.06;
     }
+    c.goalT = G().t;
     c.goal = tg; c.vSet = 0; c.vCur = 0;
     if (c.gull) gullOff(c);
     go(c, 'move');
@@ -423,6 +428,10 @@
   /* ふつうのタップ：どこをさわったかで、つかむ・運ぶ・置く */
   function command(c, h) {
     if (!h) return;
+    /* 手伝いの時間：クレーンが自分で片づける（下ろす・拾う・つつく・ひやすは、さわってよい） */
+    if (P.rush) return;
+    /* 荷を持って岸壁の上の空をさわった：置き場所ではないので何もしない */
+    if (c.box && h.z < S.Z1 + S.oz - 1.2 && h.y > travelY() + 6) return;
     const z = U.clamp(h.z, ZMIN, ZMAX);
     if (c.st === 'lock' || c.st === 'unlock' || c.st === 'down') { c.cmdQ = { z }; return; }
     if (c.box) {
@@ -431,9 +440,11 @@
       if (c.st === 'over' && same(tg, c.goal)) { tapLower(c); return; }
       setGoal(c, tg);
     } else {
-      const pk = pickTarget(z);
+      let pk = pickTarget(z);
+      /* 岸壁のほうをさわった：いちばん近いトレーラーか地面の箱を取りに行く（だいたいでよい） */
+      if (!pk && z < S.Z1 + S.oz - 1.2) pk = pickTarget(z, true);
       if (pk === 'open') { call('nope'); P.itemPulse = 1.5; return; }
-      if (pk) { pk.pick = true; setGoal(c, pk); } else setGoal(c, { k: 'hover', z });
+      if (pk) { pk.pick = true; if (!same(pk, c.goal) || c.st === 'idle') setGoal(c, pk); }
     }
   }
   function tapLower(c) {
@@ -446,7 +457,9 @@
   /* ---------- 入力 ---------- */
   P.press = function (x, y, id) {
     const c = P.c;
-    P.active = true; P.inputT = 0;
+    P.active = true;
+    const keep = P.inputT;
+    P.inputT = 0;
     const pt = { x0: x, y0: y, x, y, t: 0, kind: 'cmd', moved: false };
     P.ptrs[id] = pt;
     if (G().phase !== 'work') { pt.kind = 'none'; return; }
@@ -458,7 +471,15 @@
       pt.kind = 'lower';
       return;
     }
+    /* 船の上に来ているときに船のほうをさわった →「ここでいいよ」と下ろす（列をえらび直すのは運ぶ途中か、引っぱって） */
+    if (c.box && c.goal && c.st === 'over' && h && !P.rush) {
+      const tg = placeTarget(U.clamp(h.z, ZMIN, ZMAX), false);
+      if (tg && tg.k === 'ship' && c.goal.k === 'ship') { pt.kind = 'lower'; return; }
+    }
+    const g0 = c.goal, s0 = c.st;
     command(c, h);
+    /* 行き先も状態も変わらないタップ（同じところ・だめな所）は、自動の待ち時間をもどさない */
+    if ((c.goal === g0 && c.st === s0) || (!c.box && c.goal && c.goal.k === 'hover')) P.inputT = keep;
   };
   P.drag = function (x, y, id) {
     const c = P.c, pt = P.ptrs[id];
@@ -516,22 +537,25 @@
     const w2 = 9.81 / l;
     const light = c.box ? (c.box.empty ? 1.5 : 1) : 0.7;
     /* 止まっているときは、運転手がゆれを止める（下ろしているあいだは、しっかり。つついた直後はそのまま） */
-    const still = Math.abs(c.tv) < 0.2 && c.pokeT > 2.2 ? (c.auto || !P.active || c.st === 'over' ? 1 : 0.5) : 0;
+    const still = Math.abs(c.tv) < 0.2 && c.pokeT > 2.2 ? (c.auto || P.watching() || c.st === 'over' ? 1 : 0.5) : 0;
     const k2 = w2 * (1 + 2 * still);
     const damp = 2 * Math.sqrt(k2) * (0.12 + 0.88 * still);
     c.swv += (-k2 * c.sw - U.clamp(acc, -40, 40) / l * 0.06 * light - damp * c.swv) * dt;
     c.sw += c.swv * dt;
     if (Math.abs(c.sw) > 0.26) { c.sw = Math.sign(c.sw) * 0.26; c.swv *= -0.3; }
   }
+  /* さわらずに見ている（はじめから、または 10 秒さわっていない）→ もとの自動の速さで進める */
+  P.watching = function () { return !P.active || P.inputT > 10; };
   P.speedK = function () {
     if (P.rush) return 1.9;
-    if (!P.active) return G().t > 34 ? 3.0 : 2.6;
-    return 1.25;
+    if (P.watching()) return G().t > 34 ? 3.0 : 2.6;
+    return 1.6;
   };
   function autoWait(kind) {
-    if (P.rush) return 0.7;
+    if (P.rush) return 0;
     if (!P.active) return kind === 'idle' ? 0.4 : 0.15;
-    return kind === 'over' ? 6.5 : 5;
+    if (P.watching()) return 0;
+    return kind === 'over' ? 3 : kind === 'idle' ? 2 : 2.5;
   }
 
   P.update = function (dt) {
@@ -583,7 +607,7 @@
     if (c.hold && c.gull && c.vCur > 3) gullOff(c);
 
     /* モーターの熱 */
-    c.heat = Math.max(0, c.heat - dt * (c.stuck ? (P.rush ? 0.5 : 0.09) : 0.06));
+    c.heat = Math.max(0, c.heat - dt * (c.stuck ? (P.rush ? 0.5 : 0.09) : 0.08));
     /* 熱くなってきた：ときどき小さなけむり（そろそろ止まるよ） */
     if (!c.stuck && c.heat > 0.65 && Math.random() < dt * 1.2) { const hp = CR.hangPos(c); fx('smoke', HX + U.lerp(-2, 2, rnd()), hp.y + 0.6, hp.z, 1, { s: 0.5, life: 1.4 }); }
     if (!c.stuck && c.heat >= 1) {
@@ -608,15 +632,12 @@
         if (c.hy < ty) c.hy = Math.min(ty, c.hy + 12 * k * dt); else c.hy = U.approach(c.hy, ty, 2, dt);
         if (c.cmdQ) { const q = c.cmdQ; c.cmdQ = null; command(c, { z: q.z }); break; }
         const tr = stopTruck();
-        if (P.inputT > autoWait('idle') && Gm.t > c.startAt && c.stT > 0.3) {
-          /* （船がいっぱいになったら、もう取りに行かない） */
-          if (tr && tr.boxes.length && !tr.ret && !tr.boxes[tr.boxes.length - 1].open && P.shipCount() < QUOTA) setGoal(c, { k: 'truck', t: tr, pick: true });
-          else if (P.rush) {
-            for (let s = 0; s < P.ground.length; s++) {
-              const gb = P.ground[s].boxes;
-              if (gb.length && !gb[gb.length - 1].open) { setGoal(c, { k: 'ground', s, pick: true }); break; }
-            }
-          }
+        if ((P.rush ? c.stT > 0.7 : P.inputT > autoWait('idle')) && Gm.t > c.startAt && c.stT > 0.3) {
+          /* 地面に置いたままの箱を先に片づける。船がいっぱいになったら、もう取りに行かない */
+          let gs = -1;
+          for (let s = 0; s < P.ground.length; s++) { const gb = P.ground[s].boxes; if (gb.length && !gb[gb.length - 1].open) { gs = s; if (GSLOTS[s] === LANE) break; } }
+          if (gs >= 0 && (P.shipCount() < QUOTA || P.rush || GSLOTS[gs] === LANE)) setGoal(c, { k: 'ground', s: gs, pick: true });
+          else if (tr && tr.boxes.length && !tr.ret && !tr.boxes[tr.boxes.length - 1].open && P.shipCount() < QUOTA) setGoal(c, { k: 'truck', t: tr, pick: true });
         }
         break;
       }
@@ -673,9 +694,9 @@
       }
       case 'carry': {
         c.hy = U.approach(c.hy, ty, 3, dt);
-        if (P.inputT > autoWait('carry') && c.stT > 0.2) {
+        if ((P.rush ? c.stT > 0.7 : P.inputT > autoWait('carry')) && c.stT > 0.2) {
           const tg = autoRow(c.box) || placeTarget(c.zt, false);
-          if (tg) { c.auto = !P.active || P.rush; setGoal(c, tg); }
+          if (tg) { c.auto = P.watching() || P.rush; setGoal(c, tg); }
         }
         break;
       }
@@ -685,9 +706,9 @@
         const base = surf(tg) + TIER;
         c.zt = U.approach(c.zt, tZ(tg), 6, dt);
         let vt = c.hold ? V_HOLD : c.vSet;
-        if (!c.hold && c.vSet === 0 && P.inputT > autoWait('over') && c.stT > 0.25) {
-          c.auto = !P.active || P.rush;
-          c.vSet = c.auto ? (P.active ? 5.2 : 7.4) : V_TAP; vt = c.vSet;
+        if (!c.hold && c.vSet === 0 && (P.rush ? c.stT > 0.9 : P.inputT > autoWait('over')) && c.stT > 0.25) {
+          c.auto = P.watching() || P.rush;
+          c.vSet = c.auto ? (P.watching() ? 7.4 : 5.2) : V_TAP; vt = c.vSet;
         }
         /* 高いところは速く、着く前だけ選んだ速さに（長押しでも待たせすぎない） */
         const far = vt > 0 ? Math.max(vt, Math.min(13, (c.hy - base) * 1.5)) : 0;
@@ -846,10 +867,11 @@
       if (Gm.t > 1.8 && c.st === 'idle' && tr && tr.boxes.length) return { x: tr.x - 0.3, y: QY + 1.45 + TIER, z: tr.z, kind: 'tap' };
       return null;
     }
+    /* 上に来たら、すぐ「長押し」の合図（はじめの3回） */
+    if (c.st === 'over' && c.vCur < 0.1 && P.lowered < 3 && c.stT > 0.4 && idle > 0.6) return { x: HX, y: surf(c.goal) + TIER * 0.5, z: tZ(c.goal), kind: 'hold' };
     if (idle < 2.6) return null;
     if (c.st === 'idle' && tr && tr.boxes.length && !tr.ret) return { x: tr.x - 0.3, y: QY + 1.45 + TIER * tr.boxes.length, z: tr.z, kind: 'tap' };
     if (c.st === 'carry') { const tg = autoRow(c.box); if (tg) return { x: HX, y: surf(tg) + TIER * 0.5, z: tZ(tg), kind: 'tap' }; }
-    if (c.st === 'over' && c.vCur < 0.1 && P.lowered < 3) { const p = CR.hangPos(c); return { x: HX, y: p.y - TIER * 0.5, z: p.z, kind: 'hold' }; }
     /* 道をふさいでいる箱：つかんでどかそう */
     const lb = P.ground[GSLOTS.indexOf(LANE)].boxes;
     if (!c.box && c.st === 'idle' && lb.length) return { x: HX, y: QY + TIER * lb.length - TIER * 0.5, z: LANE, kind: 'tap' };

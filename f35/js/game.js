@@ -80,7 +80,7 @@
       else t.tx = Math.min(c.x - QGAP, c.truck ? c.truck.x - QGAP : c.x - QGAP);
       const d = t.tx - t.x;
       /* （何もさわらないときは少し急ぐ） */
-      const hurry = c.idx === 0 && !P.active ? 1.5 : 1;
+      const hurry = c.idx === 0 && P.watching() ? 1.5 : 1;
       const vmax = Math.min(11 * hurry, Math.sqrt(2 * 3.2 * hurry * Math.max(0, d)) + 0.3);
       t.v = Math.min(vmax, t.v + 5 * hurry * dt);
       if (d <= 0.05) t.v = 0;
@@ -108,7 +108,7 @@
         } else if (n === 0) {
           const above = c.box && Math.abs(c.zt - c.lane) < 3;
           t.wait = above ? 0 : t.wait + dt;
-          if (t.wait > (P.active ? 0.7 : 0.25) || G.phase !== 'work') leave(t, false);
+          if (t.wait > (P.watching() ? 0.25 : 0.7) || G.phase !== 'work') leave(t, false);
         }
       }
     } else if (t.st === 'out') {
@@ -312,7 +312,7 @@
   function toFull() {
     G.phase = 'full'; G.tFull = G.t;
     G.end = decideEnd();
-    G.night = G.t > 95;
+    G.night = G.t > 100;
     P.tidy();
     G.sink0 = S.sink;
     call('full', G.end);
@@ -348,11 +348,11 @@
       if (n >= P.QUOTA - 1) G.boostAll = Math.max(G.boostAll, 0.3);
       const c2done = c2.st === 'done' || c2.st === 'back' && c2.job >= c2.jobs.length;
       /* 時間切れが近い：船の汽笛がポッポッ → クレーンが手伝って片づける */
-      if (G.t > 125 && !G.warned) { G.warned = true; P.rush = true; call('toot2'); }
-      if (P.ready() && c2done) {
+      if (G.t > 110 && !G.warned) { G.warned = true; P.rush = true; call('toot2'); }
+      /* 数がそろった：手があいたら出港。傾いたままなら、直すための時間を少し（8 秒）待つ */
+      if (n >= P.QUOTA && c2done) {
         G.readyT += dt;
-        /* 傾いたままなら、直すための時間を少し待つ */
-        if (P.tilted() === 0 || G.readyT > 7 || P.rush) toFull();
+        if (P.ready() && (P.tilted() === 0 || G.readyT > 8 || P.rush)) toFull();
       } else G.readyT = 0;
       if (G.phase === 'work' && G.t > 155 && c2done) toFull();
     }
