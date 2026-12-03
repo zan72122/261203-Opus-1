@@ -305,6 +305,17 @@
       ctx.lineWidth = 2 + 3 * (1 - ph);
       HL.polyPath(ctx, ellipsePts(h.x, h.z, r, r, 28, null, (h.y || 0) + 0.05)); ctx.stroke();
     }
+    /* 上で小さくはねる黄色い矢じるし（文字なしの「ここ」） */
+    cam.proj(h.x, this.hillH(h.x, h.z) + (h.y || 0) + 2.4, h.z, Q);
+    if (Q.z < 1) return;
+    var sz = U.clamp(0.55 * Q.s, 13, 30), by = Q.y - Math.abs(Math.sin(t * 3.2)) * sz * 0.8;
+    ctx.globalAlpha = Math.min(1, a * 1.2);
+    ctx.beginPath();
+    ctx.moveTo(Q.x - sz * 0.62, by - sz * 0.55); ctx.quadraticCurveTo(Q.x, by - sz * 0.35, Q.x + sz * 0.62, by - sz * 0.55);
+    ctx.lineTo(Q.x + sz * 0.1, by + sz * 0.42); ctx.quadraticCurveTo(Q.x, by + sz * 0.55, Q.x - sz * 0.1, by + sz * 0.42); ctx.closePath();
+    ctx.fillStyle = '#ffd64a'; ctx.fill();
+    ctx.lineWidth = Math.max(2, sz * 0.12); ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.stroke();
+    ctx.globalAlpha = 1;
   };
 
   /* ---------- 虹 ---------- */
