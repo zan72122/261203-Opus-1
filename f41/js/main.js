@@ -1,7 +1,7 @@
 /* メリーゴーラウンド — 起動・描く順番・入力・メインループ */
 (function (g) {
   'use strict';
-  var MG = g.MG, U = MG.U, V = MG.view, cam = MG.cam, GL = MG.glow, HS = MG.horse, SC = MG.scene, C = MG.carousel, G = MG.game;
+  var MG = g.MG, U = MG.U, V = MG.view, cam = MG.cam, GL = MG.glow, HS = MG.horse, SC = MG.scene, C = MG.carousel, G = MG.game, PL = MG.play, LY = MG.layout;
   var canvas = document.getElementById('c');
   V.init(canvas);
   var ctx = V.ctx;
@@ -27,20 +27,24 @@
   MG.bakeMs = g.performance.now() - tb;
   C.init();
   G.init();
+  LY.compute();
+  PL.init();
+  C.update(0);
 
   var state = { rot: 0, lit: 0, onT: -1, party: 0, dusk: 0, t: 0, step: 0, beat: 0, w: 0, dt: 0.016 }, lastDt = 0.016;
-  function step(dt) { G.update(dt); }
+  function step(dt) { G.update(dt); C.update(G.rot, G.bobPh, G.bobAmp, G.tilt, dt); PL.update(dt); }
   /* 確認用：?skip=秒 で、その時間まで先に進めておく。?tapat=秒 でその時にさわる */
   var skip = parseFloat(MG.param('skip', '0')) || 0, tapAt = parseFloat(MG.param('tapat', '-1'));
-  for (var s = 0; s < skip * 30; s++) { if (tapAt >= 0 && G.t <= tapAt && G.t + 1 / 30 > tapAt) G.tap(V.W / 2, V.H / 2); step(1 / 30); }
+  for (var s = 0; s < skip * 30; s++) { if (tapAt >= 0 && G.t <= tapAt && G.t + 1 / 30 > tapAt) PL.tapAt(V.W / 2, V.H / 2); step(1 / 30); }
 
   function render() {
     var t = G.t;
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    state.rot = G.rot; state.lit = G.lit; state.onT = G.onT; state.party = G.party; state.dusk = G.dusk; state.t = t;
+    state.rot = G.rot; state.lit = G.lit * G.litMul; state.onT = G.onT; state.party = G.party; state.dusk = G.dusk; state.t = t;
     state.beat = MG.audio.playing ? MG.audio.beat : t * 2.4;
     state.step = Math.floor(state.beat); state.w = G.w; state.dt = lastDt; state.hint = G.hint;
+    PL.fill(state);
     var parkLit = U.sstep(0.25, 0.6, G.dusk) * 0.6 + 0.4 * G.party + (G.rounds > 0 && G.phase !== 'climax' ? 0.25 * U.sat(G.onT / 3) : 0);
     var pm = MG.profMark || function () {};
     pm(null);
@@ -48,12 +52,15 @@
     SC.drawStars(ctx, G.dusk, t); pm('sky');
     SC.drawBeams(ctx, G.party, t); pm('beams');
     SC.drawFar(ctx, G.dusk, t, U.sat(parkLit), G.party); pm('far');
-    SC.drawGroundGlow(ctx, G.lit, G.party, t);
-    SC.drawLamps(ctx, G.dusk, 0.85 + 0.15 * G.lit);
-    SC.drawFence(ctx, false, G.dusk, G.lit); pm('ground');
-    C.update(G.rot);
+    PL.drawSky(ctx);
+    SC.drawGroundGlow(ctx, state.lit, G.party, t);
+    SC.drawLamps(ctx, G.dusk, 0.85 + 0.15 * state.lit);
+    PL.drawLampItems(ctx);
+    SC.drawFence(ctx, false, G.dusk, state.lit); pm('ground');
     C.draw(ctx, state);
-    SC.drawFence(ctx, true, G.dusk, G.lit); pm('fence');
+    PL.drawMid(ctx);
+    SC.drawFence(ctx, true, G.dusk, state.lit); pm('fence');
+    PL.drawFront(ctx, t);
     drawUI(); pm('ui');
   }
 
@@ -97,10 +104,13 @@
     e.preventDefault();
     MG.audio.unlock();
     var p = pos(e);
-    G.tap(p.x, p.y);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+    PL.down(e.pointerId, p.x, p.y);
   }, { passive: false });
+  canvas.addEventListener('pointermove', function (e) { var p = pos(e); PL.move(e.pointerId, p.x, p.y); });
   document.addEventListener('touchend', function () { MG.audio.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { MG.audio.unlock(); });
+  canvas.addEventListener('pointerup', function (e) { MG.audio.unlock(); var p = pos(e); PL.up(e.pointerId, p.x, p.y); });
+  canvas.addEventListener('pointercancel', function (e) { PL.cancel(e.pointerId); });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
@@ -108,12 +118,12 @@
   /* ---------- 画面サイズ ---------- */
   var resizeT = 0;
   g.addEventListener('resize', function () { resizeT = 0.25; });
-  function doResize() { V.resize(); SC.resize(); SC.invalidate(); }
+  function doResize() { V.resize(); SC.resize(); SC.invalidate(); LY.compute(); }
   document.addEventListener('visibilitychange', function () { MG.audio.pause(document.hidden); last = 0; });
 
   /* ---------- 重いときは解像度を下げる ---------- */
   var ft = [], lastAdapt = 0, ceil = 1;
-  function setQuality(q) { V.quality = q; lastAdapt = g.performance.now(); ft.length = 0; V.resize(); SC.resize(); SC.invalidate(); }
+  function setQuality(q) { V.quality = q; lastAdapt = g.performance.now(); ft.length = 0; V.resize(); SC.resize(); SC.invalidate(); LY.compute(); }
   function adapt(ms, now) {
     if (document.hidden) return;
     ft.push(ms); if (ft.length > 120) ft.shift();
@@ -127,11 +137,28 @@
   }
 
   /* 確認用：子どもが適当にさわり続ける */
-  var atT = 0;
+  /* ?autotap=chaos：運転台・オルガン・長押し・すべらせる も、でたらめに */
+  var atT = 0, atHold = null;
   function autoTap(dt) {
+    if (atHold) { atHold.t -= dt; if (atHold.t <= 0) { PL.up('a', atHold.x2, atHold.y2); atHold = null; } return; }
     atT -= dt; if (atT > 0) return;
-    atT = autotap === 'fast' ? 0.15 : 1.2;
-    G.tap(Math.random() * V.W, Math.random() * V.H);
+    atT = autotap === 'fast' ? 0.15 : autotap === 'chaos' ? 0.08 + Math.random() * 0.9 : 1.2;
+    var x = Math.random() * V.W, y = Math.random() * V.H;
+    if (autotap === 'chaos') {
+      var r = Math.random(), S = LY.S;
+      if (r < 0.18) { x = LY.pivot.x + (Math.random() - 0.3) * 60 * S; y = LY.pivot.y - 60 * S; }
+      else if (r < 0.26) { x = LY.brake.x; y = LY.brake.y; }
+      else if (r < 0.32) { x = LY.dir.x; y = LY.dir.y; }
+      else if (r < 0.37) { x = LY.bell.x; y = LY.bell.y; }
+      else if (r < 0.45) { x = LY.organ.x; y = LY.organ.y - 50 * S; }
+      var mode = Math.random();
+      PL.down('a', x, y);
+      if (mode < 0.2) { atHold = { t: 0.4 + Math.random() * 1.2, x2: x, y2: y }; return; }
+      if (mode < 0.35) { var dx = (Math.random() - 0.5) * 500; PL.move('a', x + dx * 0.5, y); atHold = { t: 0.08, x2: x + dx, y2: y }; return; }
+      PL.up('a', x, y);
+      return;
+    }
+    PL.tapAt(x, y);
   }
 
   var last = 0;
@@ -144,7 +171,7 @@
     var t0 = g.performance.now();
     var steps = speed > 1 ? Math.round(speed) : 1;
     for (var s = 0; s < steps; s++) { if (autotap) autoTap(dt); step(dt); }
-    if (G.lit >= 1 && G.onT > 4 && HS.sets[0]) HS.dropDark();
+    /* 明かりを消すこともあるので、夕方の暗い木馬の絵は捨てずにとっておく */
     /* 残りの向きの絵を、1フレームに1つずつ作る */
     if (!HS.done) HS.bakeSome(1);
     MG.audio.update(dt, G);
