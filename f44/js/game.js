@@ -55,7 +55,8 @@
     G.route = []; G.order = []; G.seen = { grey: 0, white: 0, pink: 0 }; G.tgtT = 0; G.freeHdg = null; G.picks = []; G.trail = 0;
     G.res = {}; G.fx = []; G.sparks = [];
     G.rainK = 0; G.rainAt = -1; G.rb = 0; G.rbDouble = false; G.rbAward = 0; G.rbHold = 0; G.look = 0; G.drizzle = 0;
-    G.lok = 0; G.gest = null; laters.length = 0;
+    G.lok = 0; G.gest = null; G.pend = -1; G.windN = 0; G.sunLate = 0; G.rbHoldDone = 0; laters.length = 0;
+    if (AP.log) AP.log.newRound();
     PL.init(livery++);
     /* 停止線の手前で、滑走路の方（北）を向いて待っている */
     G.x0 = W.CX; G.z0 = W.HZ - 4 - 33;
@@ -75,10 +76,10 @@
     /* 荷物のカート：飛行機の左（こちら側）の前のほうへ、うしろから走ってくる */
     PL.axes();
     G.cart = { x: 0, z: 0, hdg: PL.hdg, vis: 0, mode: 'off', t: 0, dur: 1, p0: [0, 0], p1: [0, 0] };
-    PL.toWorld(-26, 0, -13, tmp); G.cart.x = tmp[0]; G.cart.z = tmp[2];
-    PL.toWorld(9, 0, -13, tmp); vehTo(G.cart, tmp[0], tmp[2], 1.8, 'in');
+    PL.toWorld(-34, 0, -20, tmp); G.cart.x = tmp[0]; G.cart.z = tmp[2];
+    PL.toWorld(16, 0, -20, tmp); vehTo(G.cart, tmp[0], tmp[2], 2.2, 'in');
     G.tug = { x: 0, z: 0, hdg: 0, vis: 0, mode: 'off', t: 0, dur: 1, p0: [0, 0], p1: [0, 0] };
-    CL.placePlay(-1, -520);
+    CL.placePlay(-1, -330);
     if (r > 0) CL.bakeAll();
   };
 
@@ -96,7 +97,7 @@
   /* カートの上の荷物の置き場所（3つずつ2列、6こで1段） */
   G.cartSlot = function (i, out) {
     var c = G.cart, sh = Math.sin(c.hdg), ch = Math.cos(c.hdg);
-    var u = -1.9 + (i % 3) * 1.9, w = (Math.floor(i / 3) % 2 ? 0.66 : -0.66), v = 1.55 + Math.floor(i / 6) * 1.2;
+    var u = -2.7 + (i % 3) * 2.7, w = (Math.floor(i / 3) % 2 ? 0.95 : -0.95), v = 2.25 + Math.floor(i / 6) * 1.75;
     out[0] = c.x + sh * u + ch * w; out[1] = v; out[2] = c.z + ch * u - sh * w;
     return out;
   };
@@ -217,12 +218,14 @@
     PL.y = 0;
   }
   function engineTo(target, rate, dt) { G.n1 += (target - G.n1) * (1 - Math.exp(-dt * rate)); }
-  G.VR = function () { return 60 + 2.2 * G.load; };                   /* 機首を上げる速さ（空気に対して）：重いほど速く走らないといけない */
+  G.VR = function () { return 58 + 2.6 * G.load; };                   /* 機首を上げる速さ（空気に対して）：重いほど速く走らないといけない */
   function head() { return G.dir < 0 ? G.wind : -G.wind; }            /* 向かい風 */
   G.air = function () { return G.v + head(); };
-  function pastDecision() { return G.dir < 0 ? PL.x < W.RX0 + 700 : PL.x > W.RX1 - 700; }
+  G.DEC = 450;                        /* 滑走路の端から このきょりまでに浮けないと、止まる */
+  function pastDecision() { return G.dir < 0 ? PL.x < W.RX0 + G.DEC : PL.x > W.RX1 - G.DEC; }
   /* 荷物 L こで、向かい風 hw のときに走るきょり（だいたい） */
-  function distFor(L, hw) { var vr = 60 + 2.2 * L - hw, a = 4.5 - 0.22 * L; return vr * vr / (2 * a) + 45; }
+  function accel(L) { return 5.2 - 0.18 * L; }                     /* 重いほど、ゆっくり速くなる */
+  function distFor(L, hw) { var vr = 57 + 2.6 * L - hw, a = accel(L); return vr * vr / (2 * a) + 40; }
 
   /* ---------- 地上を走る ---------- */
   function updTaxi(dt) {
@@ -244,10 +247,10 @@
     PL.pitch = U.approach(PL.pitch, 0, 4, dt);
   }
   function startRoll() {
-    G.phase = 'roll'; G.spool = 0; G.cueT = -1; G.bob = -1; G.rollS0 = G.s; G.rollX0 = PL.x;
+    G.phase = 'roll'; G.spool = 0; G.cueT = -1; G.bob = -1; G.rollS0 = G.s; G.rollX0 = PL.x; G.cueX = -1;
   }
   function restartRoll() {
-    G.phase = 'roll'; G.spool = 0; G.cueT = -1; G.bob = -1; G.boost = 0; G.rev = 0; G.v = 0; G.rotMode = '';
+    G.phase = 'roll'; G.spool = 0; G.cueT = -1; G.bob = -1; G.boost = 0; G.rev = 0; G.v = 0; G.rotMode = ''; G.cueX = -1;
   }
 
   /* 曲がりきれない：大きな円を描いて、機首が草の上へ */
@@ -296,7 +299,7 @@
   function updStuck(dt) {
     G.n1 = U.approach(G.n1, 0.25, 2, dt);
     if (G.tug.mode === 'stay') {
-      if (G.act > 3.5) G.pullV = Math.max(G.pullV, 2.2);
+      if (G.act > 3.5) G.pullV = Math.max(G.pullV, 3.6);
       G.skid.a = Math.max(0, G.skid.a - G.pullV * dt / G.skid.R);
       G.pullV = U.approach(G.pullV, 0, 2.5, dt);
       skidPos();
@@ -322,12 +325,12 @@
     var tgt = G.spool < 1.6 ? 0.55 : 1.0;
     engineTo(Math.min(1.04, tgt + 0.04 * G.hold), 1.6, dt);
     var eff = (G.n1 - 0.25) / 0.75;
-    var a = (4.5 - 0.22 * G.load) * eff * (1 + 0.22 * G.boost + 0.2 * G.hold) - 0.00011 * G.v * G.v - 0.12;
+    var a = accel(G.load) * eff * (1 + 0.22 * G.boost + 0.2 * G.hold) - 0.00011 * G.v * G.v - 0.12;
     G.v += a * dt; G.s += G.v * dt;
     PL.lights.land = 1; PL.lights.taxi = 1; PL.lights.strobe = 1;
     var VR = G.VR(), air = G.air();
     if (ph === 'roll') {
-      if (G.cueT < 0 && air >= VR - 1) { G.cueT = G.t; sfx('cue'); }
+      if (G.cueT < 0 && air >= VR - 1) { G.cueT = G.t; G.cueX = Math.abs(PL.x - G.rollX0); sfx('cue'); }
       if (G.cueT >= 0) { if (G.t - G.cueT > 2.4 || air > VR + 7) rotate('ok'); }
       else if (pastDecision()) { overrun(); }
       /* 機首：早すぎた「ぼよん」、重いときは上がりかけてもどる */
@@ -347,7 +350,7 @@
         PL.axes();
         for (var i = 0; i < 6; i++) { PL.toWorld(-26 - i * 0.6, 0.3, (Math.random() - 0.5) * 1.5, tmp); puff(tmp[0], 0.3, tmp[2], 'white', 1.2, 1.3, (Math.random() - 0.5) * 3, 1.2, (Math.random() - 0.5) * 3, 0.65); }
       }
-      if (PL.pitch >= 7.6 * D && air >= VR + 3) { liftoff(); return; }
+      if (PL.pitch >= (over ? 10.9 : 7.6) * D && air >= VR + 3) { liftoff(); return; }
     }
     setGround();
     /* 走っているとき少しゆれる。強い風だと横にゆれる。重いとがたがた */
@@ -402,20 +405,20 @@
   }
   function updBack(dt) {
     var s0 = G.rollS0, rem = G.s - s0;
-    var vt = -Math.min(13, Math.max(1.2, rem * 0.35));
-    G.v = U.approach(G.v, vt, 1.0, dt);
+    var vt = -Math.min(20, Math.max(2, rem * 0.5));
+    G.v = U.approach(G.v, vt, 1.6, dt);
     G.s += G.v * dt; engineTo(0.6, 1.5, dt); G.rev = 1;
     revPuffs(dt, 0.8);
     G.beep -= dt; if (G.beep <= 0) { G.beep = 1.1; sfx('back'); }
     if (G.s <= s0 + 0.3) {
       G.s = s0; G.v = 0; G.rev = 0;
-      if (G.heat > 1.6) { G.phase = 'cool'; } else restartRoll();
+      if (G.heat > 1.4) { G.phase = 'cool'; } else restartRoll();
     }
     setGround();
   }
   /* ブレーキが熱くなった：ゆげがでる。ふーふー（さわる）と早くさめる */
   function updCool(dt) {
-    G.heat = Math.max(0, G.heat - 0.2 * dt);
+    G.heat = Math.max(0, G.heat - 0.1 * dt);
     engineTo(0.27, 1.5, dt);
     if (Math.random() < dt * 8 * G.heat) { PL.axes(); PL.toWorld(0.2, 0.8, Math.random() < 0.5 ? 4.9 : -4.9, tmp); puff(tmp[0], 0.8, tmp[2], 'steam', 0.9, 1.6, 0, 1.6, 0, 0.5); }
     if (G.heat < 0.9) restartRoll();
@@ -423,7 +426,7 @@
   }
   G.blow = function () {
     if (G.phase !== 'cool') return false;
-    G.heat = Math.max(0, G.heat - 0.28); sfx('fuu');
+    G.heat = Math.max(0, G.heat - 0.14); sfx('fuu');
     PL.axes(); PL.toWorld(0.2, 1, -6.5, tmp); puff(tmp[0], 1, tmp[2], 'white', 1.4, 0.8, 0, 0.5, -2, 0.4);
     return true;
   };
@@ -433,15 +436,15 @@
   function updOverrun(dt) {
     G.ovT += dt;
     var xStop = G.dir < 0 ? W.RX0 + 85 : W.RX1 - 70;
-    if (G.ovT < 1.5) {
+    if (G.ovT < 0.9) {
       engineTo(1, 1.6, dt);
       var eff = (G.n1 - 0.25) / 0.75;
-      G.v += ((4.5 - 0.22 * G.load) * eff - 0.00011 * G.v * G.v - 0.12) * dt;
-      PL.pitch = 2.2 * D * Math.sin(PI * G.ovT / 1.5);
+      G.v += (accel(G.load) * eff - 0.00011 * G.v * G.v - 0.12) * dt;
+      PL.pitch = 2.2 * D * Math.sin(PI * G.ovT / 0.9);
     } else {
       G.rev = 1; engineTo(0.78, 2, dt);
-      var rem = Math.max(8, Math.abs(xStop - PL.x));
-      var dec = U.clamp(G.v * G.v / (2 * rem), 1.0, 6.5);
+      var rem = (PL.x - xStop) * -G.dir;
+      var dec = rem < 10 ? 8.5 : U.clamp(G.v * G.v / (2 * rem), 2.5, 8.5);
       G.v = Math.max(0, G.v - dec * dt);
       PL.pitch = U.approach(PL.pitch, -1.0 * D, 3, dt);
       revPuffs(dt, 0.7);
@@ -452,7 +455,8 @@
   }
   function stopHeavy() {
     G.phase = 'stopped'; G.stT = 0; G.v = 0; G.rev = 0;
-    award('heavy'); sfx('puff');
+    if (G.windLv >= 0 || G.load >= 6) award('heavy');
+    sfx('puff');
     PL.axes();
     for (var i = 0; i < 10; i++) { PL.toWorld(0.2 + (Math.random() - 0.5) * 2, 0.6, i % 2 ? 4.9 : -4.9, tmp); puff(tmp[0], 0.6, tmp[2], 'steam', 1.3, 2.2, (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 2, 0.6); }
     /* 扉が ぱかっ とあいて、荷物が1つ ころん */
@@ -476,12 +480,12 @@
   function startUnload() {
     G.phase = 'unload'; G.lastUl = G.t; G.act = 0;
     var hw = -G.dir < 0 ? G.wind : -G.wind, L;
-    for (L = G.load - 2; L > 0; L--) if (distFor(L, hw) < 860) break;
+    for (L = G.load - 2; L > 0; L--) if (distFor(L, hw) < 690) break;
     G.lok = Math.max(0, L);
     PL.axes();
     G.cart.hdg = PL.hdg;
-    PL.toWorld(-40, 0, -14, tmp); G.cart.x = tmp[0]; G.cart.z = tmp[2];
-    PL.toWorld(9, 0, -14, tmp); vehTo(G.cart, tmp[0], tmp[2], 3.2, 'in');
+    PL.toWorld(-40, 0, -20, tmp); G.cart.x = tmp[0]; G.cart.z = tmp[2];
+    PL.toWorld(16, 0, -20, tmp); vehTo(G.cart, tmp[0], tmp[2], 3.2, 'in');
   }
   function updUnload(dt) {
     engineTo(0.26, 1.5, dt);
@@ -502,15 +506,15 @@
   /* 向きを変えて、反対の向きへ飛び立つ */
   function startTurn() {
     G.phase = 'turn'; G.tnT = 0; G.hdg0 = PL.hdg; G.xE = PL.x;
-    CL.placePlay(-G.dir, -G.dir > 0 ? -420 : -520, true);
+    CL.placePlay(-G.dir, -G.dir > 0 ? -380 : -330, true);
   }
   function updTurn(dt) {
     G.tnT += dt;
-    var k = U.easeInOut(G.tnT / 7);
+    var k = U.easeInOut(G.tnT / 5.5);
     PL.hdg = G.hdg0 - PI * k;
     engineTo(0.42, 1.5, dt);
     PL.pitch = U.approach(PL.pitch, 0, 3, dt); PL.roll = U.approach(PL.roll, 0, 3, dt);
-    if (G.tnT >= 7) {
+    if (G.tnT >= 5.5) {
       G.dir = -G.dir; G.straight = true; G.s = 0; G.rollS0 = 0; G.rollX0 = G.xE;
       G.bounces = 0; G.scraped = 0; restartRoll(); setGround();
     }
@@ -520,11 +524,12 @@
   function liftoff() {
     G.phase = 'climb'; G.liftAt = G.t; G.liftX = PL.x;
     if (AP.audio) AP.audio.lift();
-    var dist = Math.abs(PL.x - G.rollX0), k;
-    if (G.load <= 1 && dist < 520) k = 'light';
+    /* 「いま！」が出るまでに走ったきょりで、軽い・ふつう・ぎりぎり */
+    var dist = G.cueX >= 0 ? G.cueX : Math.abs(PL.x - G.rollX0), k;
+    if (G.load <= 1 && dist < 400) k = 'light';
     else if (G.scraped) k = 'scrape';
     else if (G.bounces > 0) k = 'meh';
-    else if (dist > 1000) k = 'barely';
+    else if (dist > 570) k = 'barely';
     else if (G.rotMode === 'great') k = 'great';
     else k = 'ok';
     G.q = k; award(k);
@@ -543,15 +548,15 @@
     if (c) {
       var hx = c.x - PL.x, hz = c.z - PL.z, hd = Math.sqrt(hx * hx + hz * hz);
       hdgDes = Math.atan2(hx, hz);
-      gT = U.clamp(Math.atan2(c.y + c.hm * 0.45 - PL.y, Math.max(250, hd)) * 1.4, -3 * D, 12 * D);
+      gT = U.clamp(Math.atan2(c.y + c.hm * 0.45 - PL.y, Math.max(250, hd)) * 1.4, -8 * D, 12 * D);
       G.tgtT += dt;
       if (G.tgtT > 45) { G.route.shift(); G.tgtT = 0; }
     } else if (G.freeHdg !== null) hdgDes = G.freeHdg;
     else hdgDes = G.dir < 0 ? (ta < 15 ? -PI / 2 : -112 * D) : (ta < 15 ? PI / 2 : 100 * D);
     if (ta > 6 && PL.y < 60) gT = Math.max(gT, 3 * D);
     G.gamma = U.approach(G.gamma, gT, 0.45, dt);
-    G.v = U.approach(G.v, ta < 25 ? 90 : 118, 0.12, dt);
-    var rmax = (c ? 6 : 1.05) * D;
+    G.v = U.approach(G.v, c ? 85 : ta < 25 ? 90 : 118, 0.12, dt);
+    var rmax = (c ? 10 : 1.05) * D;
     var rate = U.clamp(U.adiff(hdgDes, PL.hdg) * 0.7, -rmax, rmax) * U.sat(ta / 3);
     G.turnR = U.approach(G.turnR, rate, 1.5, dt);
     PL.hdg += G.turnR * dt;
@@ -588,9 +593,9 @@
     if (PL.tintK > 0.3 && Math.random() < dt * 6) sparkAt(PL.x, PL.y + 6, PL.z, 30);
     /* おしまい */
     if (!G.fadeDir) {
-      var gc = CL.play.grey;
+      var gc = CL.play.grey, after = G.liftAt > 70 ? 50 : G.LOOP_AFTER;
       var waitRain = G.rainAt >= 0 && !G.rbAward && G.t - G.rainAt < 32 && G.sunEl > -0.6 && gc.vx > 1;
-      if (G.rbHold > 11 || (ta > G.LOOP_AFTER && !waitRain && !G.route.length) || ta > 125) endRound();
+      if (G.rbHold > 11 || (ta > after && !waitRain && !G.route.length) || ta > 125) endRound();
     }
   }
   function endRound() {
@@ -627,7 +632,8 @@
     var c = CL.play.grey;
     if (!c) return;
     if (G.rainAt < 0) { c.vx = 0; return; }
-    c.vx = Math.max(0, G.wind + 4) * 24;
+    /* 空港の上を過ぎたら、ゆっくりに（東の空にしばらくいる） */
+    c.vx = U.approach(c.vx, c.x > 700 ? 12 : Math.min(180, Math.max(0, G.wind + 4) * 16), 0.8, dt);
     var since = G.t - G.rainAt;
     c.rain = U.approach(c.rain, since > 30 ? 0.25 : G.rainK, 0.5, dt);
     var dx = c.x - cam.x, dz = c.z - cam.z, dd = Math.sqrt(dx * dx + dz * dz);
@@ -636,7 +642,7 @@
     var want = east && sunUp && c.rain > 0.4 ? 1 : 0;
     G.rb = U.approach(G.rb, want, want ? 0.55 : 0.35, dt);
     if (G.rb > 0.45 && !G.rbAward) { G.rbAward = 1; award(G.rbDouble ? 'double' : 'rainbow'); sfx('rainbow'); }
-    if (G.rbAward) G.rbHold += dt;
+    if (G.rbAward) { G.rbHold += dt; if (G.rbHold > 9) G.rbHoldDone = 1; }
     if (!G.rbAward && since > 10 && (!sunUp || c.vx < 1)) award('rain');
     G.look = U.approach(G.look, G.rb > 0.08 ? 1 : 0, 0.7, dt);
   }
@@ -667,7 +673,7 @@
 
   /* ---------- 風 ---------- */
   function setWind(lv) {
-    G.windLv = lv; G.wind = G.WINDS[lv + 1]; G.gust = 1; G.act = 0;
+    G.windN++; G.windLv = lv; G.wind = G.WINDS[lv + 1]; G.gust = 1; G.act = 0;
     sfx(lv < 0 ? 'tail' : lv === 0 ? 'calm' : 'wind', lv);
   }
   /* 吹き流しをさわる：弱い → ちょうどいい → 強い → なし → 弱い… */
@@ -703,19 +709,23 @@
     PL.door = U.approach(PL.door, G.doorOpen, 4, dt);
     /* 夕日が沈んでいく（飛び立ったあとは少し早く、空港の明かりが目立ってくる） */
     var T1 = Math.min(G.liftAt >= 0 ? G.liftAt : 1e9, 55);
-    G.sunEl = Math.max(-9, G.sun0 - 0.04 * Math.min(G.t, T1) - 0.07 * Math.max(0, G.t - T1));
+    /* 雨雲が来ているあいだ（虹が見えるかもしれない）は、夕日がゆっくり */
+    var slow = ((G.route.length || (G.rainAt >= 0 && !G.rbHoldDone)) && G.sunEl > -0.5) ? 1 : 0;
+    G.sunLate = (G.sunLate || 0) + (G.t > T1 ? dt * (slow ? 0.2 : 1) : 0);
+    G.sunEl = Math.max(-9, G.sun0 - 0.04 * Math.min(G.t, T1) - 0.07 * G.sunLate);
     SK.update(G.sunEl);
     /* 風 */
     G.windV = U.approach(G.windV, G.wind, 1.5, dt);
     G.gust = U.approach(G.gust, G.windLv === 3 ? 0.6 : 0, 0.8, dt);
     W.windV = G.windV; W.gust = G.gust;
-    G.heat = Math.max(0, G.heat - 0.04 * dt);
+    G.heat = Math.max(0, G.heat - 0.012 * dt);
     G.towerFlash = Math.max(0, G.towerFlash - dt);
     G.boost = U.approach(G.boost, 0, 0.35, dt);
     PL.flash = Math.max(0, PL.flash - dt);
     if (G.rabbit >= 0) { G.rabbit += dt; if (G.rabbit > 0.6) G.rabbit = -1; }
     /* 暗くなったら進入灯の流れる光（1秒に2回） */
     if (SK.pal.night > 0.45 && G.rabbit < 0 && G.phase === 'climb') G.rabbit = 0;
+    if (G.pend >= 0 && G.t - G.pend > 0.14) { G.pend = -1; rotate('great'); }
     for (i = laters.length - 1; i >= 0; i--) if (G.t >= laters[i].t) { var fn = laters[i].fn; laters.splice(i, 1); fn(); }
     updVeh(G.cart, dt); updVeh(G.tug, dt);
     updBags(dt);
@@ -849,7 +859,8 @@
       if ((c = CL.hitPlay(x, y))) G.pickCloud(c);
       if (ph === 'roll') {
         if (hitTower(x, y) && G.abortRoll()) { G.towerFlash = 1.2; used = true; }
-        else if (G.cueT >= 0) { rotate('great'); used = true; }
+        /* 「いま！」でさわった：はらい上げでないと分かったら（ほんの少しあと）大成功 */
+        else if (G.cueT >= 0) { G.pend = G.t; used = true; }
         else { G.boost = Math.min(1.5, G.boost + 0.3); used = !!c; }
       }
     } else if (ph === 'cool') used = G.blow();
@@ -881,7 +892,7 @@
       if (gs.sky || ph === 'wait' || ph === 'climb') G.windSwipe(sd);
     } else if (dy < 0) {
       /* 上へ強くはらう：「いま！」のときなら、強く引きすぎ（しっぽをこする） */
-      if (ph === 'roll' && G.cueT >= 0) rotate('over');
+      if (ph === 'roll' && G.cueT >= 0) { G.pend = -1; rotate('over'); }
       else if (ph === 'rotate' && G.t - G.rotAt < 0.6) G.rotMode = 'over';
     }
   };
@@ -891,7 +902,8 @@
     if (!gs || gs.swipe) return;
     if (G.phase === 'roll') {
       /* 長押しをはなした（がんばって、引き起こす） */
-      if (gs.hold && G.cueT >= 0) rotate('great');
+      if (G.pend >= 0) { G.pend = -1; rotate('great'); }
+      else if (gs.hold && G.cueT >= 0) rotate('great');
       else if (!gs.hold && G.t - gs.t0 < 0.3) earlyPull();
     }
   };

@@ -140,7 +140,7 @@
     add('sc', 110 * D, 16000, 2000, 5200, 1000);
     /* 遊べる雲（飛び立ったあと、さわると飛行機がくぐりにいく）。場所は placePlay で決める */
     CL.play = {};
-    var pk = [['grey', 560, 250], ['white', 620, 290], ['pink', 700, 300]];
+    var pk = [['grey', 560, 250], ['white', 560, 340], ['pink', 700, 300]];
     for (i = 0; i < pk.length; i++) {
       var c = new Cloud({ kind: 'cu', x: 0, y: 0, z: 0, wm: pk[i][1], hm: pk[i][2], seed: 7100 + i * 977, play: pk[i][0] });
       L.push(c); CL.play[pk[i][0]] = c;
@@ -152,8 +152,9 @@
   CL.placePlay = function (dir, x0, fadeIn) {
     var P = CL.play, z0 = 205;
     /* [方位（飛ぶ向きから右へ＋）、きょり、高さ] */
-    var spec = dir < 0 ? { grey: [28, 1500, 130], white: [-6, 2350, 300], pink: [-30, 3000, 470] }
-      : { grey: [24, 1700, 150], white: [-8, 2500, 320], pink: [-30, 3100, 460] };
+    /* ふつうに飛ぶ道（西へ：左へゆるく曲がる／東へ：右へゆるく曲がる）にはかからない側に、まとめておく */
+    var spec = dir < 0 ? { white: [14, 1800, 260], grey: [30, 2300, 220], pink: [8, 3000, 420] }
+      : { white: [-14, 1800, 260], grey: [-30, 2300, 220], pink: [-8, 3000, 420] };
     var h0 = dir < 0 ? -90 * D : 90 * D;
     for (var k in spec) {
       var c = P[k], sp = spec[k], az = h0 + sp[0] * D;
@@ -190,10 +191,12 @@
     var d = c.img.data, den = c.den, tl = c.tl, tr = c.tr, tb = c.tb, gx = c.gx, gy = c.gy, pf = c.pf, n = c.sw * c.sh, k = 0;
     var dk = c.kind === 'ci' ? 0.75 : 1;
     /* 遊べる雲の色：あめ雲は暗い灰色、わた雲は明るく、夕やけ雲はもも色に */
-    var sk = 1, ak = [1, 1, 1], sc = [1, 1, 1];
+    var sk = 1, ak = [1, 1, 1], sc = [1, 1, 1], tint = null, tk = 0;
     if (c.play === 'grey') { sk = 0.5; ak = [0.82, 0.86, 0.98]; sc = [0.85, 0.95, 1.1]; dk = 1.15; }
-    else if (c.play === 'white') { sk = 1.25; ak = [1.15, 1.15, 1.2]; sc = [0.9, 1.08, 1.25]; }
-    else if (c.play === 'pink') { sk = 1.3; ak = [1.1, 0.95, 1.05]; sc = [1.05, 0.82, 1.0]; }
+    else if (c.play === 'white') { sk = 1.25; ak = [1.15, 1.15, 1.2]; sc = [0.9, 1.08, 1.25]; tint = [1, 1, 1]; tk = 0.42; }
+    else if (c.play === 'pink') { sk = 1.3; ak = [1.1, 0.95, 1.05]; sc = [1.05, 0.82, 1.0]; tint = [1, 0.5, 0.76]; tk = 0.45; }
+    /* 夜は、まっ白・もも色も ひかえめに */
+    var tb0 = 0.28 + 0.72 * lit;
     /* 光の来る向き（絵の上で。y は下が＋） */
     var lx = U.clamp(side * 1.2, -0.8, 0.8) * (1 - back * 0.5), ly = 0.75;
     var ll = Math.sqrt(lx * lx + ly * ly); lx /= ll; ly /= ll;
@@ -216,6 +219,7 @@
       cr += (hazC[0] - cr) * haze; cg += (hazC[1] - cg) * haze; cb += (hazC[2] - cb) * haze;
       tmp[0] = cr; tmp[1] = cg; tmp[2] = cb;
       var t = U.tone(tmp);
+      if (tint) { var tv = tb0 * Math.min(1.05, 0.5 + 0.55 * s); t = [t[0] + (tint[0] * tv - t[0]) * tk, t[1] + (tint[1] * tv - t[1]) * tk, t[2] + (tint[2] * tv - t[2]) * tk]; }
       d[k] = t[0] * 255; d[k + 1] = t[1] * 255; d[k + 2] = t[2] * 255;
       d[k + 3] = Math.min(1, a * 1.3) * 255 * dk * (1 - haze * 0.5);
     }

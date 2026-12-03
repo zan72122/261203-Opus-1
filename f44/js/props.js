@@ -46,7 +46,7 @@
   function bag(ctx, x, y, z, col, rot, a) {
     cam.proj(x, y, z, pr);
     if (pr.s <= 0) return;
-    var w = 1.8 * pr.s, h = 1.25 * pr.s;
+    var w = PR.BAGW * pr.s, h = PR.BAGH * pr.s;
     if (a === undefined) a = 1;
     var c = lightCol(col, 0, 0.3, -1), n = SK.pal.night;
     c = U.tone(U.mix3(c, col, 0.25 + 0.25 * n));
@@ -75,21 +75,24 @@
 
   /* 荷物のカート（小さなトラクターと、荷台） */
   var CART = [0.36, 0.38, 0.42], TUGC = [0.98, 0.74, 0.16], DARK = [0.12, 0.12, 0.13];
+  PR.BAGW = 2.4; PR.BAGH = 1.7;
   PR.drawCart = function (ctx, G) {
     var c = G.cart;
     if (!c || c.vis < 0.02) return;
     ctx.globalAlpha = c.vis;
     var bounce = c.moving ? Math.sin(G.t * 23) * 0.04 : 0;
     /* 車輪 */
-    for (var i = 0; i < 4; i++) box(ctx, c.x, 0, c.z, c.hdg, (i < 2 ? -2.2 : 2.2) + (i % 2 ? 0 : 0), 0.9, 3.1, 0.7, DARK);
-    box(ctx, c.x, 0.7 + bounce, c.z, c.hdg, 0, 6.2, 3.0, 0.35, CART);
+    box(ctx, c.x, 0, c.z, c.hdg, -3.1, 1.2, 4.3, 0.95, DARK);
+    box(ctx, c.x, 0, c.z, c.hdg, 3.1, 1.2, 4.3, 0.95, DARK);
+    box(ctx, c.x, 0.95 + bounce, c.z, c.hdg, 0, 8.8, 4.2, 0.45, CART);
     /* 前の小さなトラクター */
-    box(ctx, c.x, 0.3, c.z, c.hdg, 5.4, 2.6, 2.3, 1.2, TUGC);
-    box(ctx, c.x, 1.5, c.z, c.hdg, 4.9, 1.4, 2.1, 1.0, U.scale3(TUGC, 0.85));
+    box(ctx, c.x, 0, c.z, c.hdg, 7.6, 1.2, 3.6, 0.9, DARK);
+    box(ctx, c.x, 0.4, c.z, c.hdg, 7.6, 3.6, 3.2, 1.6, TUGC);
+    box(ctx, c.x, 2.0, c.z, c.hdg, 6.9, 2.0, 2.9, 1.4, U.scale3(TUGC, 0.85));
     ctx.globalAlpha = 1;
     /* 荷台の荷物 */
     var s = [0, 0, 0];
-    for (i = 0; i < G.cartN; i++) {
+    for (var i = 0; i < G.cartN; i++) {
       G.cartSlot(i, s);
       bag(ctx, s[0], s[1] + bounce, s[2], G.cartCols[i] || [0.8, 0.3, 0.2], 0, c.vis);
     }
