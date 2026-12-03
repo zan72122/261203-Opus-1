@@ -68,9 +68,9 @@
     buildPath();
     var r = U.rng(900 + round * 37), types = [], i;
     leftover = leftover || [];
-    for (i = 0; i < leftover.length && types.length < 8; i++) types.push({ type: leftover[i].type, col: leftover[i].col, back: true });
+    for (i = 0; i < leftover.length && types.length < 6; i++) types.push({ type: leftover[i].type, col: leftover[i].col, back: true });
     var start = (round * 5) % POOL.length;
-    for (i = 0; types.length < Math.max(6, Math.min(8, leftover.length + 2)); i++) {
+    for (i = 0; types.length < 6; i++) {
       var ty = POOL[(start + i) % POOL.length];
       types.push({ type: ty, col: CAR_COLS[(r() * CAR_COLS.length) | 0].slice(), back: false });
     }
@@ -179,7 +179,7 @@
       var v = CA.list[i];
       if (v.st !== 'park' && v.st !== 'ship') continue;
       var d = Math.abs(v.a - a) - v.T.L / 2;
-      if (d < 2.5 && d < hd) { hd = d; hitV = v; }
+      if (d < 4.5 && d < hd) { hd = d; hitV = v; }
     }
     if (hitV) { unload(hitV); return 'unload'; }
     if (!CA.canLoad()) return CA.waiting() > 0 ? 'rampUp' : 'none';
@@ -232,15 +232,17 @@
     return null;
   };
   /* 坂を上げる。坂の上の車はすべって岸へもどる */
-  CA.liftRamp = function () {
+  /* leave：出港の合図で上げたとき、もどった車はそのまま置いていかれる（作業員は呼ばない） */
+  CA.liftRamp = function (leave) {
     if (CA.rampTarget === 1) return 0;
     CA.rampTarget = 1; CA.rampHold = 0;
     var slid = 0;
     for (var i = 0; i < CA.list.length; i++) {
       var v = CA.list[i];
       if (v.st === 'in' || v.st === 'stall') {
+        v.kidOut = !!leave;
         if (v.s < S_L + 6) { v.st = 'slide'; v.slide = 0; v.blink = 2; slid++; v.slot = -1; }
-        else { v.st = 'q'; v.slot = -1; v.qi = -1 + i * 0.01; v.kidOut = true; }
+        else { v.st = 'q'; v.slot = -1; v.qi = -1 + i * 0.01; }
       }
     }
     if (slid) { CA.rampHold = 1.1; FE.audio.play('slide'); }
@@ -294,7 +296,9 @@
               if (sim.onEvent) sim.onEvent('bump', v);
               break;
             }
-            if (gap < 6) v.spd = Math.min(v.spd, Math.max(0, aspd + (gap - 2) * 1.2));
+            /* 急いでいる車はブレーキが遅れる（→ ごっつん） */
+            var rush = v.hurry && v.spd - aspd > 2.2;
+            if (gap < 6 && !rush) v.spd = Math.min(v.spd, Math.max(0, aspd + (gap - 2) * 1.2));
             if (gap < 1.2) v.spd = Math.min(v.spd, aspd * 0.5);
           }
           v.s -= v.spd * dt;
@@ -341,7 +345,7 @@
           /* 坂をするする */
           v.slide += dt;
           v.s += (3 + v.slide * 9) * dt;
-          if (v.s > S_L + 3) { v.st = 'q'; v.qi = -1 + v.id * 0.01; v.kidOut = true; v.blink = 1.5; v.hopV = 3; requeue(); if (sim.onEvent) sim.onEvent('slid', v); }
+          if (v.s > S_L + 3) { v.st = 'q'; v.qi = -1 + v.id * 0.01; v.blink = 1.5; v.hopV = 3; requeue(); if (sim.onEvent) sim.onEvent('slid', v); }
           break;
         }
       }

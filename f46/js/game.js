@@ -23,7 +23,7 @@
     phase: 'load', t: 0, pt: 0, roundT: 0, round: 0, fade: 1, ts: 1, S: 0, taps: 0,
     engine: 0, churn: 0, hint: 0, simT: 0, lat: 0, dist: 0, events: [], idleT: 0
   };
-  function log(name) { G.events.push([name, +G.roundT.toFixed(2)]); }
+  function log(name) { G.events.push([name, +G.roundT.toFixed(2)]); if (G.events.length > 400) G.events.shift(); }
   G.log = log;
   /* 結果（スタンプ）。同じ回では1度だけ */
   function outcome(id) {
@@ -69,6 +69,7 @@
       tgt.F = Math.exp(U.lerp(Math.log(Ft), Math.log(Fa), ka));
       tgt.yaw = U.lerp(tgt.yaw, az0 * 0.72 + (-68 * DEG) * 0.28 - Math.atan((0.46 - 0.5) * V.W / tgt.F), ka);
     }
+    if (G.phase === 'uturn' || (G.phase === 'fadeout' && G.wasUturn)) tgt.F = Math.min(tgt.F, F0 * 0.9);
     var after = G.phase === 'after' || (G.phase === 'fadeout' && G.prevAfter);
     tgt.pitch = pitchFor(por ? 0.55 : (after ? 0.63 : 0.54), tgt.F);
     return G.phase === 'unberth' ? 1.0 : 0.7;
@@ -91,13 +92,13 @@
     G.tiltOn = false; G.tiltT = 0; G.tiltAuto = 0; G.bal = { f: 3, b: 3 }; G.balM = 0; G.pitchV = 0;
     G.grade = null; G.pre = null; G.empty = false; G.late = 0; G.skyTaps = 0; G.prepT = 0; G.got = {};
     G.splashT = 0; G.coughT = 0; G.fwT = []; G.byeT = []; G.byeDone = false; G.fwStarted = false; G.pulledEver = false;
-    G.tootLater = 0; G.autoRope = 0; G.swingSign = 0; G.hornPuffT = 0; G.leftover = null; G.honkWait = 0;
+    G.tootLater = 0; G.autoRope = 0; G.reT = 0; G.swingSign = 0; G.hornPuffT = 0; G.leftover = null; G.honkWait = 0;
     SH.x = HB.C0[0]; SH.z = HB.C0[1]; SH.psi = HB.PSI0; SH.v = 0; SH.stripe = round % 3; SH.lightsOn = 0; SH.pitch = 0; SH.rise = 0; SH.roll = 0;
     RP.reset(); CA.reset(round, leftover || []); WK.reset(); FX.reset(); GU.reset(); if (FE.boats) FE.boats.reset();
     SH.rise = riseTarget();
     FX.smokeRate = 1.6; FX.dark = 0;
     FE.sky.setS(0);
-    G.events.length = 0; log('round' + round);
+    log('round' + round);
     if (leftover && leftover.length) { G.honkWait = 1.2; }
   };
   G.init = function () {
@@ -151,7 +152,7 @@
     if (G.pending) return;
     G.departBy = by; G.hornQ = q;
     G.pending = { t: 0 };
-    if (CA.ramp < 1) { var n = CA.liftRamp(); if (n) outcome('slide'); }
+    if (CA.ramp < 1) { var n = CA.liftRamp(true); if (n) outcome('slide'); }
     log('signal-' + by);
   }
 
@@ -206,7 +207,7 @@
         if (G.ub >= 1) { G.phase = 'depart'; G.pt = 0; finishGrade(); log('depart'); }
         break;
       case 'depart':
-        if (G.empty && G.pt > 11) { G.phase = 'uturn'; G.pt = 0; A.play('tootS', 300); G.tootLater = 0.55; log('uturn'); }
+        if (G.empty && G.pt > 10) { G.phase = 'uturn'; G.pt = 0; A.play('tootS', 300); G.tootLater = 0.55; log('uturn'); }
         else if (G.pt > 40) { G.phase = 'after'; G.pt = 0; log('after'); if (G.late >= 0.5) outcome('night'); }
         break;
       case 'after':
@@ -215,7 +216,7 @@
         break;
       case 'uturn':
         if (G.tootLater > 0) { G.tootLater -= rdt; if (G.tootLater <= 0) A.play('tootS', 300); }
-        if (Math.hypot(SH.x - HB.C0[0], SH.z - HB.C0[1]) < 190 || G.pt > 40) { G.phase = 'fadeout'; G.pt = 0; G.prevAfter = false; G.wasUturn = true; log('fadeout'); }
+        if ((G.pt > 7 && Math.abs(U.adiff(Math.atan2(HB.C0[0] - SH.x, HB.C0[1] - SH.z), SH.psi)) < 45 * DEG) || G.pt > 18) { G.phase = 'fadeout'; G.pt = 0; G.prevAfter = false; G.wasUturn = true; log('fadeout'); }
         break;
       case 'fadeout':
         G.fade = Math.min(1, G.pt / 2.5);
@@ -250,7 +251,7 @@
   var SIM = {
     onEvent: function (name, v) {
       log('car-' + name);
-      if (name === 'bump') { outcome('bump'); RP.alert(2); }
+      if (name === 'bump') { outcome('bump'); RP.alert(2); var bo = {}; CA.screenPos(v, bo); if (bo.x > -50) FX.sparkle(bo.x, bo.y - 10); }
       if (name === 'slid') outcome('slide');
     }
   };
@@ -273,6 +274,16 @@
   function readyPhase(rdt) {
     G.ropeT += rdt;
     if (CA.busy() || RP.busy() || G.press || G.hornH) G.readyIdle = 0; else G.readyIdle += rdt;
+    /* 車がまだ待っている（すべって戻った車など）：船尾のロープを付けなおして、坂を下ろす */
+    var more = CA.waitingAuto() > 0 && !G.pending && !G.tiltOn;
+    if (more) {
+      G.reT += rdt;
+      if (RP.tight('stern') === 0) {
+        if (G.reT > 2.5 && RP.stowed('stern') > 0 && !RP.busy() && G.t - G.kidRopeT > 2) { RP.attachNext('stern'); G.reT = 0; log('rope-crew-attach'); }
+      } else if (G.reT > 1 && !RP.busy() && backToLoad()) G.reT = 0;
+      return;
+    }
+    G.reT = 0;
     if (!G.pending && !G.tiltOn && RP.tight() > 0 && G.pt > ROPE_AUTO_START && G.ropeT > ROPE_GAP && G.t - G.kidRopeT > KID_ROPE_PAUSE && G.idleT > 1.2) {
       RP.releaseNext(); G.ropeT = 0; log('rope-auto');
     }
@@ -460,7 +471,7 @@
       case 'depart': case 'after': case 'fadeout': case 'uturn': {
         if (G.phase === 'fadeout' && G.wasUturn) { SH.v = U.damp(SH.v, 0, 1, dt); break; }
         var meh = G.grade === 'meh' && G.tiltOn;
-        vt = U.lerp(1.2, 9.5, U.smooth(0, 50, G.simDepart || 0)) * (meh ? 0.72 : 1) * (1 + 0.25 * light);
+        vt = U.lerp(1.2, 9.5, U.smooth(0, G.empty ? 16 : 50, G.simDepart || 0)) * (meh ? 0.72 : 1) * (1 + 0.25 * light);
         G.simDepart = (G.simDepart || 0) + dt;
         G.engine = Math.max(G.engine, G.phase === 'depart' ? 0.9 - 0.3 * U.smooth(20, 40, p) : 0.5 - 0.3 * U.smooth(0, 30, p));
         G.churn = U.damp(G.churn, G.phase === 'depart' ? 1 : 0.6, 0.6, dt);
@@ -470,7 +481,7 @@
           target = Math.atan2(HB.C0[0] - SH.x, HB.C0[1] - SH.z);
           vt = U.lerp(2.5, 7, U.smooth(0, 8, p));
         }
-        var dpsi = U.adiff(target, SH.psi), rmax = (G.phase === 'uturn' ? 3.2 : 0.95) * DEG * Math.min(1, SH.v / 5 + (G.phase === 'uturn' ? 0.4 : 0));
+        var dpsi = U.adiff(target, SH.psi), rmax = (G.phase === 'uturn' ? 9 : 0.95) * DEG * Math.min(1, SH.v / 5 + (G.phase === 'uturn' ? 0.6 : 0));
         rr = U.clamp(dpsi * 0.4, -rmax, rmax);
         /* かたむいたまま：ふらふら */
         if (meh) {
@@ -489,7 +500,7 @@
     }
     /* ほんの少しのゆれ（回るときは外へかたむく）。軽い船はよくゆれる */
     var bob = 1 + light * 4 * (G.phase === 'load' || G.phase === 'ready' ? 0.4 : 1);
-    if (!G.pulled) SH.roll = 0.0025 * bob * Math.sin(G.simT * 0.55 * (1 + light)) + rr * 2.2;
+    if (!G.pulled) SH.roll = 0.0025 * bob * Math.sin(G.simT * 0.55 * (1 + light)) + U.clamp(rr * 2.2, -0.03, 0.03);
     SH.heave = 0.06 * bob * Math.sin(G.simT * 0.8 * (1 + light * 0.8));
   }
   /* 岸からの横の距離 lat（左舷＝見る人の側へ）、船首の振れ sw（＋で船首が岸から離れる）、前への距離 fwd */
@@ -505,7 +516,9 @@
   G.pointerDown = function (id, x, y) {
     G.taps++; G.idleT = 0; G.hint = 0;
     if (G.phase === 'fadeout') return;
-    if (GU.tapAt(x, y)) { A.play('gull'); log('tap-gull'); return; }
+    /* 船の上の方（汽笛）は、前を飛ぶカモメよりも先 */
+    var onUpper = SH.hit(x, y).zone === 'upper';
+    if (!onUpper && GU.tapAt(x, y)) { A.play('gull'); log('tap-gull'); return; }
     if (FE.boats) { var b = FE.boats.pick(x, y); if (b) { FE.boats.toot(b); log('tap-boat'); return; } }
     var quay = G.phase === 'load' || G.phase === 'ready';
     if (quay || G.phase === 'unberth') {
@@ -570,7 +583,7 @@
   G.pressInfo = function () { return G.press ? { x: G.press.x, y: G.press.y, d: G.t - G.press.t0, spt: G.press.spt } : null; };
 
   function backToLoad() {
-    if (G.phase === 'ready' && CA.waiting() > 0 && RP.tight('stern') > 0 && G.lat < 0.8 && !G.pending) {
+    if (G.phase === 'ready' && CA.waiting() > 0 && RP.tight('stern') > 0 && G.lat < 1.5 && !G.pending) {
       CA.lowerRamp(); G.phase = 'load'; G.pt = FIRST_CALL; G.vehIdle = 0; log('ramp-down');
       return true;
     }
@@ -599,7 +612,7 @@
         RP.releaseNext(side); G.kidRopeT = G.t; G.ropeOrder.push(side); log('rope-kid-' + side);
         return;
       }
-      if (quay && RP.stowed(side) > 0 && G.lat < 1.2 && !G.pending) { RP.attachNext(side); G.kidRopeT = G.t; log('rope-attach-' + side); return; }
+      if (quay && RP.stowed(side) > 0 && !G.pending) { RP.attachNext(side); G.kidRopeT = G.t; log('rope-attach-' + side); return; }
     }
     shortToot();
   }
