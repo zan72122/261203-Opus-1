@@ -5,7 +5,7 @@
 (function (g) {
   'use strict';
   var SB = g.SB, U = SB.U, cam = SB.cam, V = SB.view, K = SB.sky;
-  var F = SB.fx = { cascade: 0, sheet: 0, wash: 0 };
+  var F = SB.fx = { cascade: 0, sheet: 0, wash: 0, rainbow: 0, rbX: 0, rbZ: 180 };
   var GRAV = 9.81, rnd = Math.random;
 
   var drops = [], blobs = [], mists = [], foams = [], bubbles = [], bursts = [];
@@ -170,6 +170,7 @@
       }
     }
     colors();
+    F.updateMore(dt);
   };
 
   /* ---------- 描く ---------- */
@@ -353,6 +354,57 @@
     ctx.restore();
   }
 
+  /* ---------- 虹（いちばん上手に浮上したときの、しぶきの霧にかかる虹） ---------- */
+  var RB = [[255, 70, 60], [255, 150, 40], [255, 230, 60], [90, 210, 90], [70, 150, 255], [90, 90, 220], [160, 90, 210]];
+  F.drawRainbow = function (ctx) {
+    if (F.rainbow < 0.01) return;
+    var Z = F.rbZ, sc = cam.f / Z, x = cam.px(F.rbX, Z), yc = cam.py(-14, Z), yw = cam.py(0, Z);
+    var R = 46 * sc, bw = 0.9 * sc;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, cam.W, yw); ctx.clip();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.lineWidth = bw * 1.15;
+    for (var k = 0; k < RB.length; k++) {
+      var c = RB[k], rr = R - k * bw;
+      var gr = ctx.createLinearGradient(x - rr, 0, x + rr, 0);
+      var a = 0.34 * F.rainbow;
+      gr.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      gr.addColorStop(0.22, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(3) + ')');
+      gr.addColorStop(0.78, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      ctx.strokeStyle = gr;
+      ctx.beginPath(); ctx.arc(x, yc, rr, Math.PI * 1.02, Math.PI * 1.98); ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- きらきら（海をなでた所・直したとき） ---------- */
+  var glints = [];
+  F.glint = function (x, y, s, col) {
+    if (glints.length >= 90) glints.shift();
+    glints.push({ x: x, y: y, s: s || 5 + rnd() * 6, age: 0, life: 0.5 + rnd() * 0.5, col: col || '255,255,240', rot: rnd() * 0.8 });
+  };
+  function updateGlints(dt) {
+    for (var k = glints.length - 1; k >= 0; k--) { glints[k].age += dt; glints[k].y -= 6 * dt; if (glints[k].age > glints[k].life) glints.splice(k, 1); }
+  }
+  F.drawGlints = function (ctx) {
+    if (!glints.length) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (var k = 0; k < glints.length; k++) {
+      var q = glints[k], u = q.age / q.life, a = Math.sin(Math.PI * u), s = q.s * (0.6 + 0.6 * a);
+      ctx.strokeStyle = 'rgba(' + q.col + ',' + (0.85 * a).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1, s * 0.16);
+      var c = Math.cos(q.rot) * s, n = Math.sin(q.rot) * s;
+      ctx.beginPath(); ctx.moveTo(q.x - c, q.y - n); ctx.lineTo(q.x + c, q.y + n);
+      ctx.moveTo(q.x + n * 0.7, q.y - c * 0.7); ctx.lineTo(q.x - n * 0.7, q.y + c * 0.7); ctx.stroke();
+    }
+    ctx.restore();
+  };
+  F.updateMore = function (dt) {
+    updateGlints(dt);
+    if (F.rainbow > 0) F.rainbow = Math.max(0, F.rainbow - dt / 11);
+  };
+
   F.count = function () { return drops.length + blobs.length + mists.length + foams.length + bubbles.length + bursts.length; };
-  F.clear = function () { drops.length = 0; blobs.length = 0; mists.length = 0; foams.length = 0; bubbles.length = 0; bursts.length = 0; };
+  F.clear = function () { drops.length = 0; blobs.length = 0; mists.length = 0; foams.length = 0; bubbles.length = 0; bursts.length = 0; glints.length = 0; F.rainbow = 0; };
 })(window);
