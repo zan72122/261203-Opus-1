@@ -332,10 +332,10 @@
   function makeFx() {
     var r = U.rng(5252), i;
     specks = [];
-    for (i = 0; i < 170; i++) {
-      var y = 0.45 + Math.pow(r(), 1.8) * 2.2, lx = r.range(0.1, LEN - 0.1);
+    for (i = 0; i < 220; i++) {
+      var y = 0.45 + Math.pow(r(), 2.6) * 2.2, lx = r.range(0.1, LEN - 0.1);
       if (lx < 2.62 && y > 2.9) continue;
-      specks.push([lx, y, r.range(0.03, 0.1), r.range(0.4, 1)]);
+      specks.push([lx, y, r.range(0.02, 0.06) * (1.4 - 0.5 * U.sat((y - 0.45) / 2)), r.range(0.4, 1)]);
     }
     drips = [];
     for (i = 0; i < 30; i++) drips.push([r.range(0.2, LEN - 0.2), r(), r.range(0.25, 0.5), r.range(1.4, 2.4)]);

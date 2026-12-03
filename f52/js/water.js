@@ -49,6 +49,7 @@
   W.onLand = null;     /* 地面に落ちたとき (x,z,pw,fog) */
   W.bowAmt = 0;        /* 霧が虹の角度（太陽と反対の点から約42°）にある量 */
   W.landed = 0;        /* 落ちた水の量（水たまりの目安） */
+  W.topY = 0;          /* 飛んでいる水のいちばん高い所 */
 
   W.reset = function () {
     P.on.fill(0); Dp.life.fill(0); M.life.fill(0); M.age.fill(0);
@@ -105,7 +106,7 @@
     /* 強すぎると水柱がふるえる */
     var sh = U.sat((pw - 1.3) * 3) * 0.02;
     jx += sh * Math.sin(tt * 31); jy += sh * Math.sin(tt * 27 + 1);
-    if (fog) { jx += rnd.gauss() * 0.17; jy += rnd.gauss() * 0.17; jz += rnd.gauss() * 0.17; sp *= 0.6 * rnd.range(0.8, 1.12); seqN += 4; }
+    if (fog) { jx += rnd.gauss() * 0.15; jy += rnd.gauss() * 0.15; jz += rnd.gauss() * 0.15; sp *= 0.72 * rnd.range(0.82, 1.12); seqN += 4; }
     P.vx[i] = (nz.dx + jx) * sp; P.vy[i] = (nz.dy + jy) * sp; P.vz[i] = (nz.dz + jz) * sp;
     P.x[i] = nz.x + P.vx[i] * dtFrac; P.y[i] = nz.y + P.vy[i] * dtFrac - 0.5 * GRAV * dtFrac * dtFrac; P.z[i] = nz.z + P.vz[i] * dtFrac;
     P.vy[i] -= GRAV * dtFrac;
@@ -117,6 +118,8 @@
     Dp.x[i] = x; Dp.y[i] = y; Dp.z[i] = z; Dp.vx[i] = vx; Dp.vy[i] = vy; Dp.vz[i] = vz;
     Dp.sz[i] = sz; Dp.k[i] = k; Dp.splash[i] = splash; Dp.life[i] = life;
   }
+  /* 外から霧を足す（夕方の虹の見せ場） */
+  W.puff = function (x, y, z, r, a, life) { addVeil(x, y, z, r, a, life); };
   function addVeil(x, y, z, r, a, life) {
     addMist(x, y, z, r, a, life);
     var i = (mHead + NM - 1) % NM;
@@ -165,7 +168,7 @@
           var an2 = rnd() * U.TAU, hv2 = rnd.range(0.6, 2.4) * (0.6 + 0.5 * P.pw[i]);
           addDrop(P.x[i], P.y[i], P.z[i], Math.cos(an2) * hv2 - P.vx[i] * 0.08, rnd.range(1.0, 3.4), Math.sin(an2) * hv2, rnd.range(0.02, 0.045), 0.35, 1, 1.3);
         }
-        if (rnd() < 0.3) addMist(P.x[i], P.y[i] + 0.3, P.z[i], rnd.range(1.2, 2.0), 0.06, rnd.range(4, 7));
+        if (rnd() < 0.05) addMist(P.x[i], P.y[i] + 0.3, P.z[i], rnd.range(1.0, 1.6), 0.04, rnd.range(3, 5));
         continue;
       }
       if (P.y[i] <= 0) {
@@ -266,6 +269,19 @@
         bow += am * Math.exp(-thd * thd / 9) * Math.min(2.5, M.r[i] * 0.5);
       }
     }
+    /* 落ちてくる水のつぶ（ちぎれた水柱）にも虹は出る。霧のノズルの細かいつぶはよく光る */
+    var top = 0;
+    for (i = 0; i < NP; i++) {
+      if (!P.on[i]) continue;
+      if (P.y[i] > top) top = P.y[i];
+      var ag = P.age[i], fgp = P.fog[i];
+      if (ag < (fgp ? 0.3 : 1.0)) continue;
+      var px = P.x[i] - cam.ex, py = P.y[i] - cam.ey, pz = P.z[i];
+      if (pz < 1) continue;
+      var c2 = (px * L0 + py * L1 + pz * L2) / Math.sqrt(px * px + py * py + pz * pz), th2 = Math.acos(U.clamp(c2, -1, 1)) / D - 41.5;
+      bow += (fgp ? 0.16 : 0.06) * Math.exp(-th2 * th2 / 9) * U.sstep(1.0, 2.0, fgp ? ag + 0.8 : ag);
+    }
+    W.topY = top;
     W.mist = mist;
     W.bowAmt = bow;
   };
@@ -412,7 +428,7 @@
     var p = puff.getContext('2d'), gr = p.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     p.fillStyle = gr; p.fillRect(0, 0, 64, 64);
-    lut = buildLut();
+    lut = buildLut(0.2); lut2 = buildLut(0.6);
   };
   function sizeLayers() {
     var w = Math.max(16, Math.round(V.W * MS)), h = Math.max(16, Math.round(V.H * MS));
@@ -423,7 +439,8 @@
   /* 虹の色の表：太陽と反対の点からの角度（30°〜56°、0.2°ごと）。
      主虹（赤が外側 42.4°、紫が内側 40.5°）、副虹（色が逆、約51°、うすい）、主虹の内側は少し明るい。 */
   var TH0 = 30, TH1 = 56, TSTEP = 0.2;
-  function buildLut() {
+  var lut2 = null;
+  function buildLut(sec) {
     var waves = [[42.37, [1, 0, 0]], [42.2, [1, 0.22, 0]], [41.95, [1, 0.55, 0]], [41.72, [0.95, 0.9, 0]], [41.38, [0.15, 1, 0.12]],
       [41.03, [0, 0.62, 1]], [40.72, [0.1, 0.2, 1]], [40.45, [0.42, 0, 0.9]]];
     var n = Math.round((TH1 - TH0) / TSTEP) + 1, L = [], i, k, mx2 = 0;
@@ -431,7 +448,7 @@
       var th = TH0 + i * TSTEP, r = 0, gg = 0, b = 0;
       for (k = 0; k < waves.length; k++) {
         var d1 = (th - waves[k][0]) / 0.42, e1 = Math.exp(-d1 * d1);
-        var th2 = 50.4 + (42.37 - waves[k][0]) * 1.75, d2 = (th - th2) / 0.6, e2 = 0.2 * Math.exp(-d2 * d2);
+        var th2 = 50.4 + (42.37 - waves[k][0]) * 1.75, d2 = (th - th2) / 0.6, e2 = sec * Math.exp(-d2 * d2);
         var c = waves[k][1];
         r += c[0] * (e1 + e2); gg += c[1] * (e1 + e2); b += c[2] * (e1 + e2);
       }
@@ -453,9 +470,9 @@
     function rad(thDeg) { var a = thDeg * D - el; if (a > 1.45) a = 1.45; return (Math.tan(a) + Math.tan(el)) / ca * cam.f * k; }
     var r0 = rad(TH0), r1 = rad(TH1);
     var gr = rx.createRadialGradient(cx, cy, Math.max(0, r0), cx, cy, r1);
-    var sc = SK.sunCol, inten = SK.sunI, sr = sc[0] * inten, sg = sc[1] * inten, sb = sc[2] * inten;
-    for (var i = 0; i < lut.length; i++) {
-      var q = lut[i], r = q[1] * sr, gg = q[2] * sg, b = q[3] * sb, m = Math.max(r, gg, b, 1e-4);
+    var sc = SK.sunCol, inten = SK.sunI, sr = sc[0] * inten, sg = sc[1] * inten, sb = sc[2] * inten, L = W.dbl ? lut2 : lut;
+    for (var i = 0; i < L.length; i++) {
+      var q = L[i], r = q[1] * sr, gg = q[2] * sg, b = q[3] * sb, m = Math.max(r, gg, b, 1e-4);
       var t = (rad(q[0]) - r0) / (r1 - r0);
       gr.addColorStop(U.clamp(t, 0, 1), 'rgba(' + Math.round(r / m * 255) + ',' + Math.round(gg / m * 255) + ',' + Math.round(b / m * 255) + ',' + Math.min(1, m * 1.5).toFixed(3) + ')');
     }
@@ -486,9 +503,9 @@
     var s = collect();
     for (var j = 0; j < s.length; j += 2) {
       i = s[j];
-      var ag = P.age[i];
+      var ag = P.age[i] + (P.fog[i] ? 0.9 : 0);
       if (ag < 1.2) continue;
-      var aa = 0.07 * U.sstep(1.2, 2.4, ag);
+      var aa = (P.fog[i] ? 0.1 : 0.07) * U.sstep(1.2, 2.4, ag);
       cam.P(P.x[i], P.y[i], P.z[i], o);
       var rr = (1.2 + 1.4 * U.sat((ag - 1.2) / 2)) * o.s * k;
       mx.globalAlpha = aa;
@@ -504,7 +521,7 @@
     /* 虹：虹の絵を、霧のあるところだけ残す */
     var bowOn = bowK > 0.01 && SK.sunI > 0.05;
     if (bowOn) {
-      var key = Math.round(SK.elDeg * 10) + ':' + Math.round(cam.f) + ':' + Math.round(cam.ox) + ':' + Math.round(cam.oy) + ':' + mc.width;
+      var key = (W.dbl ? 'd' : 's') + Math.round(SK.elDeg * 10) + ':' + Math.round(cam.f) + ':' + Math.round(cam.ox) + ':' + Math.round(cam.oy) + ':' + mc.width;
       if (key !== bowKey) { bowKey = key; makeBowGrad(); }
       rx.globalCompositeOperation = 'copy';
       rx.fillStyle = bowGrad;
