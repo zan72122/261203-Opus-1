@@ -233,7 +233,9 @@
     trimAndLoad(dt);
     moveShip(dt);
     SH.prep();
-    G.hint = G.idleT > 3.5 && G.fade < 0.2 ? G.hint + rdt : 0;
+    /* こまったとき（引っ張られる・かたむく・ごっつん）は、すぐに合図を出す */
+    var trouble = (G.pulled && G.pullT > 0.8) || (G.tiltOn && G.tiltT > 1.5) || (atQuay() && CA.stalled());
+    G.hint = (G.idleT > 3.5 || trouble) && G.fade < 0.2 ? G.hint + rdt : 0;
 
     RP.update(dt);
     CA.update(dt, SIM);
@@ -362,14 +364,15 @@
 
   function afterPhase(rdt) {
     if (G.grade === 'great' && !G.fwStarted && G.pt > 6) {
-      G.fwStarted = true; G.fwT = [0, 3.2, 5.5, 8.8, 11, 15];
+      G.fwStarted = true; G.fwT = [0, 1.6, 3.4, 4.0, 6.2, 8.5, 9.0, 11.5, 14];
     }
     for (var i = G.fwT.length - 1; i >= 0; i--) {
       G.fwT[i] -= rdt;
       if (G.fwT[i] <= 0) {
         G.fwT.splice(i, 1);
-        var ang = -60 * DEG + U.rand(-0.35, 0.35), d = U.rand(900, 1500);
-        FX.firework(Math.sin(ang) * d + SH.x * 0.3, U.rand(140, 260), Math.cos(ang) * d + SH.z * 0.3);
+        /* カメラの向きの少し先、船の向こうに */
+        var ang = cam.yaw + U.rand(-9, 9) * DEG, d = U.rand(1150, 1450);
+        FX.firework(cam.ex + Math.sin(ang) * d, U.rand(110, 190), cam.ez + Math.cos(ang) * d);
       }
     }
     if (G.chorusT > -50 && !G.byeDone && G.pt > 5) { G.byeDone = true; if (FE.boats) FE.boats.chorus(true); }

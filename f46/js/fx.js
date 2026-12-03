@@ -73,15 +73,15 @@
     }
   };
   /* 花火（打ち上げ → ぱっと開く） */
-  var FWC = [[255, 120, 140], [255, 220, 120], [140, 200, 255], [170, 255, 170], [255, 170, 255], [255, 255, 255]];
+  var FWC = [[235, 40, 90], [255, 200, 30], [40, 120, 255], [30, 200, 90], [200, 60, 230], [255, 110, 20]];
   FX.firework = function (x, y, z) {
     add({ k: 'rocket', x: x, y: 0, z: z, vx: 0, vy: y / 1.4, vz: 0, age: 0, life: 1.4, size: 1, ty: y, col: FWC[(Math.random() * FWC.length) | 0] });
     FE.audio.play('whoosh');
   };
   function burst(p) {
     var c = p.col, c2 = FWC[(Math.random() * FWC.length) | 0];
-    for (var i = 0; i < 64; i++) {
-      var th = Math.random() * U.TAU, ph = Math.acos(U.rand(-1, 1)), sp = U.rand(22, 30);
+    for (var i = 0; i < 90; i++) {
+      var th = Math.random() * U.TAU, ph = Math.acos(U.rand(-1, 1)), sp = (i % 3 ? U.rand(62, 72) : U.rand(34, 40));
       add({ k: 'spark', x: p.x, y: p.y, z: p.z, vx: Math.sin(ph) * Math.cos(th) * sp, vy: Math.cos(ph) * sp, vz: Math.sin(ph) * Math.sin(th) * sp, age: 0, life: U.rand(1.8, 2.6), size: 1.4, col: i % 3 ? c : c2 });
     }
     FE.audio.play('boom', Math.hypot(p.x - cam.ex, p.z - cam.ez));
@@ -179,14 +179,16 @@
     }
     ctx.globalAlpha = 1;
     if (fw) {
-      ctx.globalCompositeOperation = 'lighter';
+      /* 明るい夕方の空では、色が白く飛ばないように重ねるだけ */
+      var lit = e.S > 1.25;
+      ctx.globalCompositeOperation = lit ? 'lighter' : 'source-over';
       for (i = 0; i < FX.ps.length; i++) {
         var q = FX.ps[i]; if (q.k !== 'spark' && q.k !== 'rocket') continue;
         cam.proj(q.x, q.y, q.z, P); if (P.z < 2) continue;
         var kq = q.age / q.life, al2 = q.k === 'rocket' ? 0.9 : (1 - kq) * (kq > 0.7 ? 0.6 + 0.4 * Math.sin(q.age * 40) : 1);
         ctx.globalAlpha = Math.max(0, al2);
         ctx.fillStyle = U.rgb(q.col);
-        var rq = Math.max(1.2, 1.6 * P.s);
+        var rq = Math.max(1.4, (q.k === 'rocket' ? 2 : 2.4) * P.s);
         ctx.fillRect(P.x - rq, P.y - rq, rq * 2, rq * 2);
         if (q.k === 'spark') { ctx.globalAlpha *= 0.4; ctx.fillRect(P.x - q.vx * 0.08 * P.s - rq * 0.6, P.y + q.vy * 0.08 * P.s - rq * 0.6, rq * 1.2, rq * 1.2); }
       }
