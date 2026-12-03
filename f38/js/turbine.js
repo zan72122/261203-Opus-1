@@ -67,9 +67,9 @@
   function rpmTarget(u, lev) {
     if (u < CUT_IN) return RPM_MIN * 0.8;
     var lin = RPM_MIN + (RPM_RATED - RPM_MIN) * (u - CUT_IN) / (RATED_U - CUT_IN);
-    if (lev > 0.72) return lin * (1 + 0.1 * (lev - 0.72) / 0.28);
+    if (lev > 0.72) return lin <= RPM_RATED ? lin : RPM_RATED + (lin - RPM_RATED) * 0.55;
     var r = Math.min(lin, RPM_RATED);
-    if (u > 22) r += (u - 22) * 2.4;
+    if (u > 26) r += (u - 26) * 2.2;
     return r;
   }
   TB.rpm = function (t) { return t.om * 60 / U.TAU; };
@@ -119,7 +119,7 @@
       if (!t.hold) return;
       t.hold = false;
       if (t.mode === 'ok' && t.holdT > 0.45 && t.spring > 2.5) {
-        t.om += Math.min(18, t.spring) * U.TAU / 60;
+        t.om = Math.max(t.om, (t.wRpm + Math.min(18, t.spring * 1.4)) * U.TAU / 60);
         if (WF.audio) WF.audio.boing(panOf(t));
         if (WF.fx) WF.fx.sparkleAt(TB.hubScreen(t, {}), 6, 1);
         hit('spring', t);
@@ -143,7 +143,7 @@
     if (WF.audio) WF.audio.trip(panOf(t));
     hit('trip', t);
     /* とても回りすぎたとき、2回目のとき：ハブのふたがポーンと外れる */
-    if (t.cap && (rpm > 30.5 || t.tripN >= 2)) TB.popCap(t);
+    if (t.cap && (rpm > 29.5 || t.Uloc > 24 || t.tripN >= 2)) TB.popCap(t);
   };
   TB.popCap = function (t) {
     var psi = t.yaw * D2R, d = [-Math.sin(psi), 0, -Math.cos(psi)];
@@ -239,13 +239,13 @@
         pT = leverPitch(lev);
         if (lev <= 0.72 && u > RATED_U) pT = Math.max(pT, Math.min(12, (u - RATED_U) * 3.2));
       }
-      var pr = (ok ? (t.pitch > 40 ? 16 : 8) : 34) * dt;
+      var pr = (ok ? (pT > t.pitch ? 22 : t.pitch > 40 ? 16 : 8) : 34) * dt;
       t.pitch += U.clamp(pT - t.pitch, -pr, pr);
       /* 回転：ピッチが入るほど回る力が出る */
       var drive = Math.pow(U.sat((86 - t.pitch) / 52), 1.3);
       var target = t.run ? rpmTarget(u, lev) * drive : 0;
       t.wRpm = target;
-      var omT = target * U.TAU / 60, rate = omT > t.om ? 0.45 : 0.16;
+      var omT = target * U.TAU / 60, rate = omT > t.om ? 0.45 : (t.om - omT > 0.5 ? 0.4 : 0.16);
       if (t.rev > 0) {
         /* 逆回し：扇風機のように電気で回る。電気がなくなると早く終わる */
         t.rev -= dt * (G && G.energy > 0.05 ? 1 : 2.2);
@@ -265,12 +265,12 @@
       if (t.th > 1000) t.th -= U.TAU * 100;
       var rpm = t.om * 60 / U.TAU;
       /* 回りすぎ：塔がふるえ、羽根が鳴り、続くと安全ブレーキ */
-      var warn = ok ? U.sat((rpm - 22.5) / 4.5) : 0;
+      var warn = ok ? U.sat((rpm - 25.3) / 2.2) : 0;
       t.shake = U.approach(t.shake, warn, 4, dt);
       if (warn > 0.5 && !t.warned) { t.warned = true; t.warnLev = lev; }
       if (ok && rpm > TRIP_RPM) { t.over += dt; if (t.over > 0.6) { TB.trip(t, rpm); ok = false; } }
       else t.over = Math.max(0, t.over - dt * 1.5);
-      if (t.warned && ok && rpm < 20.5) {
+      if (t.warned && ok && rpm < 23.5) {
         t.warned = false;
         /* ふるえている間にレバーを戻せた：セーフ */
         if (t.warnLev > 0.72 && lev <= 0.72) { hit('save', t, -20); if (WF.fx) WF.fx.sparkleAt(TB.hubScreen(t, {}), 8, 1.2); }
@@ -571,11 +571,11 @@
   /* 外れたふた（白い円すい） */
   function drawCap(ctx, t, p, s, lit, hzA, time) {
     var c = t.capP, q = cam.proj(t.x + c.x, t.hb + c.y, t.z + c.z, {});
-    var ss = cam.f / (t.z + c.z), r = Math.max(3.5, 2.3 * ss);
+    var ss = cam.f / (t.z + c.z), r = Math.max(6, 3.2 * ss);
     var col = hz(tone(shade([0, 0.5, -0.8], p.L, WHITE, p, lit)), p, hzA);
     if (c.rest && t.capBack < 0) {
       /* ここにあるよ、のきらきら */
-      var a = 0.35 + 0.3 * Math.sin(time * 3.2);
+      var a = 0.5 + 0.35 * Math.sin(time * 3.2);
       var gr = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r * 3.2);
       gr.addColorStop(0, 'rgba(255,250,210,' + a.toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,250,210,0)');
       ctx.fillStyle = gr; ctx.fillRect(q.x - r * 3.2, q.y - r * 3.2, r * 6.4, r * 6.4);

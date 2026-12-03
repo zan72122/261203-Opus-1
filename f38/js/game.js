@@ -71,7 +71,7 @@
       TB.hubScreen(t, h);
       var u = U.sat(h.x / WF.cam.W);
       t.frontD = 0.15 + (W.dir > 0 ? u : 1 - u) * 2.4 + Math.random() * 0.2;
-      TB.addGust(t, G.calm ? 2 : storm ? 6 : 5, t.frontD);
+      TB.addGust(t, G.calm ? 1.5 : storm ? 2.5 : 2, t.frontD);
     }
     if (WF.audio) { WF.audio.front(); if (storm) WF.audio.rumble(); }
     if (storm && WF.rec) WF.rec.hit('storm', WF.cam.W * 0.3, WF.cam.hy * 0.35);
