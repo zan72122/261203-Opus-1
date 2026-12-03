@@ -281,6 +281,9 @@
     /* 消防車（洗車） */
     var sb = T.screenBox();
     if (x > sb.x0 && x < sb.x1 && y > sb.y0 - 10 && y < sb.y1) return { kind: 'truck' };
+    /* 的・看板・植木鉢（絵をさわったら、その物をねらう） */
+    var pk = PR.pickAt(x, y);
+    if (pk) return { kind: 'ground', x: pk.x, z: pk.z, obj: pk.kind };
     /* 空の高い所 → 空へ向けて */
     if (v > 0.36) return { kind: 'sky', u: u, v: v };
     var z;
@@ -335,6 +338,8 @@
     var idle = G.t - G.lastInput;
     if (G.phase !== 'work' || G.t < G.autoNext || G.dragPid !== null) return;
     if (idle < (G.autoChain ? 0.9 : 7)) return;
+    /* 水が出ている間は、見て楽しんでいるところなので、しばらくは何も変えない */
+    if (G.valve && !G.hoseOff && G.ladLock !== 'smoke' && idle < 30) return;
     var did = true;
     if (G.ladLock === 'smoke') { if (idle > 10) { G.smokeFan = 3; coolDown(); } else did = false; }
     else if (G.hoseOff) { if (idle > 10) reconnect(); else did = false; }
@@ -344,7 +349,7 @@
     else if (G.ladT < 4) { G.ladT = 4; A.pip(true); }
     else if (T.lad < 3.95) did = false;
     else if (!G.valve) openValve(2);
-    else if (Math.round(G.lvl) !== 2 && idle > 12) { G.lvl = 2; A.pump(2); }
+    else if (Math.round(G.lvl) !== 2) { G.lvl = 2; A.pump(2); }
     else did = false;
     if (did) { G.autoChain = true; G.autoNext = G.t + 1.2; }
   }
@@ -602,7 +607,9 @@
       var zr = 30, gx = cam.ex + tg.u * zr;
       a = { yaw: Math.atan2(-(zr - nz.z), gx - nz.x), pitch: U.lerp(18, 48, U.sat((tg.v - 0.36) / 0.55)) * D };
     } else {
-      a = W.aimAt(nz, tg.x, U.clamp(tg.z, 5, 56));
+      /* 風で流されるぶんは、隊員が少しずらしてねらってくれる */
+      var wr = (W.fog ? 0.1 : 0.065) * Math.hypot(tg.x - nz.x, tg.z - nz.z);
+      a = W.aimAt(nz, tg.x - W.wind.x * wr, U.clamp(tg.z - W.wind.z * wr, 5, 56));
     }
     turn(dt, a.yaw, a.pitch, 32);
   }

@@ -17,23 +17,27 @@
   PR.MAN = MAN;
 
   /* ---------- 一日のはじめ ---------- */
+  var SS = 1.3, PS = 1.3;   /* 看板と植木ばちの大きさ */
   PR.newDay = function (seed) {
     var r = U.rng(seed);
     var base = [[5.2, 14.2], [12.6, 18.6], [21.8, 24.4]];
     PR.targets = [];
     for (var i = 0; i < 3; i++) {
       PR.targets.push({
-        x: base[i][0] + r.range(-0.8, 0.8), z: base[i][1] + r.range(-0.7, 0.7), r: 0.62, hy: 0.95,
+        x: base[i][0] + r.range(-0.8, 0.8), z: base[i][1] + r.range(-0.7, 0.7), r: 0.78, hy: 1.15,
         st: 'up', flip: 0, push: 0, wob: 0, wobV: 0, hitT: 0, hitPw: 0, hitFog: 0, knock: 0, knockA: 0, fixN: 0,
         grade: -1, flag: 0, weakT: 0, rise: 0
       });
     }
     var tc = PR.targets[2];
-    PR.sign = { x: tc.x + 7.2 + r.range(-0.5, 0.5), z: tc.z + 1.6, lean: 0, leanV: 0, fall: 0, fallen: false, fixN: 0, wet: 0, hitT: 0, hitPw: 0, hitFog: 0, pig: r() < 0.65, pigT: 0 };
+    PR.sign = { x: tc.x + 4.3 + r.range(-0.3, 0.3), z: tc.z + 0.3, lean: 0, leanV: 0, fall: 0, fallen: false, fixN: 0, wet: 0, hitT: 0, hitPw: 0, hitFog: 0, pig: r() < 0.65, pigT: 0 };
     var ta = PR.targets[0], tb = PR.targets[1];
+    /* 植木ばちは、的の「向こう側」（強すぎる水が落ちるところ）に置く */
+    function beyond(t, d) { var dx = t.x + 2.4, dz = t.z - 25, l = Math.hypot(dx, dz); return { x: t.x + dx / l * d, z: t.z + dz / l * d }; }
+    var pa = beyond(ta, 2.0), pb = beyond(tb, 2.7);
     PR.pots = [
-      { x: ta.x + 1.7, z: ta.z - 2.5, k: 0 },
-      { x: tb.x + 3.2, z: tb.z - 1.5, k: 1 },
+      { x: pa.x, z: pa.z, k: 0 },
+      { x: pb.x, z: pb.z, k: 1 },
       { x: -0.4 + r.range(-0.6, 0.6), z: 11.2, k: 2 }
     ];
     for (var j = 0; j < PR.pots.length; j++) {
@@ -84,18 +88,25 @@
     }
     /* 看板 */
     var s = PR.sign;
-    if (!s.fallen && y < 1.95 && near2(x, z, s.x, s.z, 1.25, 0.9)) { mark(s, pw, fog); return true; }
+    if (!s.fallen && y < 1.95 * SS && near2(x, z, s.x, s.z, 1.25 * SS, 0.9)) { mark(s, pw, fog); return true; }
     if (s.pig && near2(x, z, s.x, s.z, 4, 3)) pigeonsFly();
     /* 植木ばち */
     for (i = 0; i < PR.pots.length; i++) {
       var p = PR.pots[i];
-      if (!p.fallen && y < 1.3 && near2(x, z, p.x, p.z, 0.72, 0.72)) { mark(p, pw, fog); return true; }
+      if (!p.fallen && y < 1.3 * PS && near2(x, z, p.x, p.z, 0.72 * PS, 0.72 * PS)) { mark(p, pw, fog); return true; }
     }
     return false;
   };
   /* 地面に落ちた水（水たまりの量） */
   PR.land = function (x, z, pw, fog) {
     PR.flood += fog ? 0.00025 : 0.00048;
+    /* やさしい水（弱い水・霧）が植木ばちのまわりに降ると、それも水やりになる */
+    if (fog || pw < 0.85) {
+      for (var i = 0; i < PR.pots.length; i++) {
+        var p = PR.pots[i];
+        if (!p.fallen && near2(x, z, p.x, p.z, 3.4, 3.4)) { p.water += fog ? 0.012 : 0.008; p.wet = Math.min(1, p.wet + 0.01); if (fog) p.hitFog = 1; }
+      }
+    }
     var s = PR.sign;
     if (s.pig && near2(x, z, s.x, s.z, 4, 3)) pigeonsFly();
   };
@@ -237,7 +248,8 @@
       t.flag = Math.min(1, t.flag + dt * 2.5);
       if (t.grade === 1) t.bounce = (t.bounce || 0) + dt;
     } else if (t.st === 'knock') {
-      t.knockA = Math.min(1, t.knockA + dt * 2.2);
+      /* 直しかけ（1 回さわった）なら、少し起きたまま待つ */
+      t.knockA = t.fixN ? U.approach(t.knockA, 1 - t.fixN * 0.45, 7, dt) : Math.min(1, t.knockA + dt * 2.2);
     } else if (t.st === 'rise') {
       t.rise = Math.min(1, t.rise + dt * 1.6);
       t.flip = 1 - U.easeOut(t.rise); t.flag = 1 - t.rise; t.knockA = Math.min(t.knockA, 1 - t.rise);
@@ -323,13 +335,13 @@
     var i, s;
     for (i = 0; i < PR.targets.length; i++) {
       var t = PR.targets[i];
-      if (t.st === 'knock' && t.knockA > 0.6) { cam.P(t.x + 0.7, 0.35, t.z, o); out.push({ x: o.x, y: o.y, r: Math.max(46, 1.3 * o.s), kind: 'target', i: i }); }
+      if (t.st === 'knock' && (t.knockA > 0.6 || t.fixN > 0)) { cam.P(t.x + 0.7, 0.35, t.z, o); out.push({ x: o.x, y: o.y, r: Math.max(46, 1.3 * o.s), kind: 'target', i: i }); }
     }
     s = PR.sign;
-    if (s.fallen && s.fall > 0.5) { cam.P(s.x + 1.0, 0.45, s.z, o); out.push({ x: o.x, y: o.y, r: Math.max(46, 1.4 * o.s), kind: 'sign' }); }
+    if (s.fallen && (s.fall > 0.5 || s.fixN > 0)) { cam.P(s.x + 1.0 * SS, 0.45 * SS, s.z, o); out.push({ x: o.x, y: o.y, r: Math.max(46, 1.6 * o.s), kind: 'sign' }); }
     for (i = 0; i < PR.pots.length; i++) {
       var p = PR.pots[i];
-      if (p.fallen && p.fixN < 2) { cam.P(p.x + 0.45, 0.4, p.z, o); out.push({ x: o.x, y: o.y, r: Math.max(44, 1.1 * o.s), kind: 'pot', i: i }); }
+      if (p.fallen && p.fixN < 2) { cam.P(p.x + 0.55 * PS, 0.45 * PS, p.z, o); out.push({ x: o.x, y: o.y, r: Math.max(44, 1.3 * o.s), kind: 'pot', i: i }); }
       else if (p.fallen && p.soil > 0.02) { cam.P(p.x + 1.0, 0.05, p.z - 0.3, o); out.push({ x: o.x, y: o.y, r: Math.max(44, 1.1 * o.s), kind: 'soil', i: i }); }
     }
     for (i = 0; i < T.coneFall.length; i++) {
@@ -337,6 +349,24 @@
     }
     if (PR.floodOn) { cam.P(MAN.x, 0, MAN.z, o); out.push({ x: o.x, y: o.y, r: Math.max(48, 1.2 * o.s), kind: 'drain' }); }
     return out;
+  };
+  /* 画面の点の近くに立っている的・看板・植木鉢があれば、それ（ねらう先）を返す。
+     的の絵そのものをさわっても、地面の奥ではなく、その的をねらえるように */
+  PR.pickAt = function (sx, sy) {
+    var best = null, bd = 1e9, i, d, rr;
+    function cand(x, y, z, rad, kind, idx) {
+      cam.P(x, y, z, o);
+      rr = Math.max(rad[0], rad[1] * o.s);
+      d = Math.hypot(sx - o.x, (sy - o.y) * 0.8);
+      if (d < rr && d / rr < bd) { bd = d / rr; best = { x: x, z: z, kind: kind, i: idx }; }
+    }
+    for (i = 0; i < PR.targets.length; i++) {
+      var t = PR.targets[i];
+      if (t.st === 'up' || t.st === 'rise') cand(t.x, t.hy * 0.75, t.z, [42, 1.5], 'target', i);
+    }
+    if (!PR.sign.fallen) cand(PR.sign.x, 1.1 * SS, PR.sign.z, [44, 1.3 * SS], 'sign', -1);
+    for (i = 0; i < PR.pots.length; i++) if (!PR.pots[i].fallen) cand(PR.pots[i].x, 0.5 * PS, PR.pots[i].z, [34, 0.9 * PS], 'pot', i);
+    return best;
   };
   /* 直す：1 回さわる。直りきったら true */
   PR.fix = function (h) {
@@ -495,6 +525,8 @@
     cam.plane(ctx, s.z);
     var x = s.x;
     ctx.save();
+    /* 小さい子にも見えるように、少し大きめ */
+    ctx.translate(x, 0); ctx.scale(SS, SS); ctx.translate(-x, 0);
     var a = s.fallen ? 1.45 * U.easeOut(s.fall) : Math.max(-0.2, s.lean) * 0.2;
     var px = x + 0.8;
     ctx.translate(px, 0); ctx.rotate(-a); ctx.translate(-px, 0);
@@ -563,6 +595,7 @@
     cam.plane(ctx, p.z);
     var x = p.x;
     ctx.save();
+    ctx.translate(x, 0); ctx.scale(PS, PS); ctx.translate(-x, 0);
     var px = x + 0.45, a = 1.35 * U.easeOut(p.fallA) + p.wob * 0.18;
     ctx.translate(px, 0); ctx.rotate(-a); ctx.translate(-px, 0);
     var wk = 1 - 0.15 * p.wet;

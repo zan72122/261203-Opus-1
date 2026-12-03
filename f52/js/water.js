@@ -65,29 +65,38 @@
   var leakAcc = 0, gap = false;
 
   /* ---- ねらい：射程の表（高さ h から、仰角ごとの水平の距離） ---- */
-  var rangeTab = [], tabH = -1;
-  function simRange(h, pitch, v0) {
+  var tabs = {};
+  function simRange(h, pitch, v0, fog) {
     var x = 0, y = h, vx = v0 * Math.cos(pitch), vy = v0 * Math.sin(pitch), t = 0, dt = 1 / 60;
-    while (y > 0 && t < 10) {
-      var k = kOf(t), sp = Math.sqrt(vx * vx + vy * vy);
+    while (y > 0 && t < 12) {
+      var k = fog ? kOf(t * 2.4 + 0.45) * 1.35 : kOf(t), sp = Math.sqrt(vx * vx + vy * vy);
       vx += (-k * sp * vx) * dt; vy += (-GRAV - k * sp * vy) * dt;
       x += vx * dt; y += vy * dt; t += dt;
     }
     return x;
   }
-  W.range = function (h, pitchDeg) {
+  /* 霧のノズルは遠くへ飛ばないので、べつの表。pw：勢い（ふつうの水は「ちょうど」の 1 で考える） */
+  W.range = function (h, fog, pw) {
     h = Math.max(0.3, h);
-    if (Math.abs(h - tabH) > 0.5) {
-      tabH = h; rangeTab.length = 0;
-      for (var p = -80; p <= 20; p += 4) rangeTab.push([p, simRange(h, p * D, V0)]);
+    pw = Math.round((pw || 1) * 10) / 10;
+    var key = (fog ? 'f' : 'j') + pw, tb = tabs[key] || (tabs[key] = { h: -1, t: [] });
+    if (Math.abs(h - tb.h) > 0.5) {
+      tb.h = h; tb.t.length = 0;
+      var best = -1;
+      for (var p = -80; p <= 20; p += 4) {
+        var r = simRange(h, p * D, (fog ? V0 * 0.72 : V0) * pw, fog);
+        /* 射程がのびなくなったら（霧は上へ向けても遠くへ行かない）そこで打ち切る */
+        if (r <= best + 0.05) break;
+        best = r; tb.t.push([p, r]);
+      }
     }
-    return rangeTab;
+    return tb.t;
   };
-  /* 地面の点 (tx, tz)（高さ ty）に落とすための向き。勢いは「ちょうど」の圧で考える
-     （だから、弱いと手前に落ち、強いと向こうへ飛びこす） */
+  /* 地面の点 (tx, tz)（高さ ty）に落とすための向き。ふつうの水は「ちょうど」の圧で考える
+     （だから、弱いと手前に落ち、強いと向こうへ飛びこす）。霧はいまの勢いで、とどく所まで */
   W.aimAt = function (nz, tx, tz, ty) {
     var dx = tx - nz.x, dz = tz - nz.z, R = Math.sqrt(dx * dx + dz * dz);
-    var yaw = Math.atan2(-dz, dx), tab = W.range(nz.y - (ty || 0), 0);
+    var yaw = Math.atan2(-dz, dx), tab = W.range(nz.y - (ty || 0), W.fog, W.fog ? W.power : 1);
     R = U.clamp(R, tab[0][1], tab[tab.length - 1][1]);
     var pitch = tab[tab.length - 1][0];
     for (var i = 1; i < tab.length; i++) {
@@ -137,6 +146,7 @@
     W.pressure = U.approach(W.pressure, W.open, W.open > W.pressure ? 0.9 : 1.6, dt);
     if (W.open < 0.5 && W.pressure < 0.03) W.pressure = 0;
     var i, hits = 0, wx = W.wind.x, wy = W.wind.y, wz = W.wind.z;
+    var tbx = HS.truck && HS.truck.box ? HS.truck.box() : null;
     /* 水のかたまり（フレームが長いときは細かく分けて動かす） */
     var nsub = Math.max(1, Math.ceil(dt / 0.0175)), h = dt / nsub;
     for (i = 0; i < NP; i++) {
@@ -182,7 +192,9 @@
           var ang = rnd() * U.TAU, hv = rnd.range(0.8, 3.2);
           addDrop(lx, 0.02, lz, Math.cos(ang) * hv + P.vx[i] * 0.15, rnd.range(1.5, 4.2), Math.sin(ang) * hv + P.vz[i] * 0.15, rnd.range(0.02, 0.05), 0.35, 1, 1.2);
         }
-        if (rnd() < 0.6) addMist(lx + rnd.gauss() * 1.2, rnd.range(0.3, 1.6), lz + rnd.gauss() * 1.2, rnd.range(1.6, 2.8), rnd.range(0.06, 0.1), rnd.range(7, 11));
+        /* 手前（消防車のそば）に落ちる水の霧は、画面で大きく見えるのでうすく少なく */
+        var nearK = (tbx && lx > tbx.x0 - 2 && lx < tbx.x1 + 4 && lz > tbx.z0 - 8 && lz < tbx.z1 + 3) ? 0.25 : 1;
+        if (rnd() < 0.45 * nearK) addMist(lx + rnd.gauss() * 1.2, rnd.range(0.6, 2.2), lz + rnd.gauss() * 1.2, rnd.range(1.6, 2.6), rnd.range(0.035, 0.065) * (0.5 + 0.5 * nearK), rnd.range(7, 11));
       } else if (P.age[i] > 9) P.on[i] = 0;
     }
     /* 出す（すでに飛んでいる水を動かしたあとで。フレームの中で出た時刻のぶんだけ先へ置く） */
@@ -238,7 +250,8 @@
       if (W.veilT <= 0) {
         W.veilT = 0.16;
         var hh = Math.pow(rnd(), 1.6) * 9;
-        addVeil(W.land.x + rnd.gauss() * 3.5 - 1, hh + 0.8, W.land.z + rnd.gauss() * 2.5 - 1.5, rnd.range(2.8, 4.2), rnd.range(0.035, 0.06), rnd.range(13, 18));
+        var vk = (tbx && W.land.x > tbx.x0 - 2 && W.land.x < tbx.x1 + 4 && W.land.z > tbx.z0 - 8 && W.land.z < tbx.z1 + 3) ? 0.15 : 1;
+        addVeil(W.land.x + rnd.gauss() * 3.5 - 1, hh + 0.8, W.land.z + rnd.gauss() * 2.5 - 1.5, rnd.range(2.8, 4.2), rnd.range(0.035, 0.06) * vk, rnd.range(13, 18));
       }
     }
     /* 地面の水は広がっていく（手前にも水たまりができる） */
@@ -505,7 +518,8 @@
       i = s[j];
       var ag = P.age[i] + (P.fog[i] ? 0.9 : 0);
       if (ag < 1.2) continue;
-      var aa = (P.fog[i] ? 0.1 : 0.07) * U.sstep(1.2, 2.4, ag);
+      /* 地面すれすれでは薄く（落ちたところの的や植木ばちが見えるように） */
+      var aa = (P.fog[i] ? 0.1 : 0.07) * U.sstep(1.2, 2.4, ag) * (0.35 + 0.65 * U.sstep(0.5, 3.5, P.y[i]));
       cam.P(P.x[i], P.y[i], P.z[i], o);
       var rr = (1.2 + 1.4 * U.sat((ag - 1.2) / 2)) * o.s * k;
       mx.globalAlpha = aa;
@@ -553,7 +567,12 @@
     var np = 0, nd = 0, nm = 0, i;
     for (i = 0; i < NP; i++) np += P.on[i];
     for (i = 0; i < ND; i++) if (Dp.life[i] > 0) nd++;
-    for (i = 0; i < NM; i++) if (M.life[i] > 0) nm++;
-    return { parcels: np, drops: nd, mist: nm, mistAmt: +W.mist.toFixed(3), land: [+W.land.x.toFixed(1), +W.land.z.toFixed(1)] };
+    var cov = 0, zs = [0, 0, 0, 0];
+    for (i = 0; i < NM; i++) if (M.life[i] > 0) {
+      nm++;
+      var zz = Math.max(1, M.z[i]); cov += M.a[i] * M.r[i] * M.r[i] / (zz * zz);
+      zs[M.z[i] < 12 ? 0 : M.z[i] < 22 ? 1 : M.z[i] < 32 ? 2 : 3]++;
+    }
+    return { parcels: np, drops: nd, mist: nm, cov: +(cov * 1000).toFixed(2), mistZ: zs, mistAmt: +W.mist.toFixed(3), land: [+W.land.x.toFixed(1), +W.land.z.toFixed(1)] };
   };
 })(window);
