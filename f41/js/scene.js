@@ -166,7 +166,9 @@
     /* 観覧車：ゆっくり回る */
     cam.proj(FW.x, FW.hub, FW.z, P);
     var hx = P.x, hyy = P.y, R = FW.R * P.s, rx = R * 0.86, i, a;
-    var rot = t * 0.035;
+    var rot = SC.wheelA === undefined ? t * 0.035 : SC.wheelA, wb = SC.wheelBoost || 0;
+    party = Math.max(party, wb); parkLit = Math.max(parkLit, wb);
+    SC.wheelX = hx; SC.wheelY = hyy; SC.wheelR = R;
     ctx.strokeStyle = U.css(farCol); ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, 0.35 * P.s);
     ctx.beginPath();
@@ -277,6 +279,7 @@
 
   /* ---------- 街灯（左右の奥）：夕方から灯っている ---------- */
   var LAMPS = [[-10.2, -4.5], [10.2, -4.5]];
+  SC.LAMPS = LAMPS;
   SC.drawLamps = function (ctx, dusk, lampOn) {
     var col = U.mix3([0.16, 0.12, 0.18], [0.05, 0.045, 0.07], U.smooth(dusk));
     for (var i = 0; i < LAMPS.length; i++) {

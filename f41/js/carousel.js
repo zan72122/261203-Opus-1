@@ -37,7 +37,8 @@
         var row = ROWS[ri];
         horses.push({
           a: (k + 0.5) / NS * U.TAU + ri * 0.0, r: row.r, s: row.s, h: row.h, row: ri,
-          v: (k * 3 + ri * 2 + (k >> 2)) % HS.NV, ph: (k % 2) * Math.PI + ri * 2.1, sx: 0, sy: 0, d: 0, hy: 0
+          v: (k * 3 + ri * 2 + (k >> 2)) % HS.NV, ph: (k % 2) * Math.PI + ri * 2.1, sx: 0, sy: 0, d: 0, hy: 0,
+          idx: horses.length, k: k, hop: 0, hopV: 0, spin: 0, spinV: 0, face: 0, faceT: 0, faceD: 0, glow: 0
         });
         v++;
       }
@@ -67,7 +68,11 @@
   }
 
   /* ---------- 小道具 ---------- */
-  function pw(r, a, y, o) { return cam.proj(Math.sin(a) * r, y, Math.cos(a) * r, o); }
+  /* かたむき：回転木馬の中心（地面）を軸に、左右へ傾ける（ゆさぶり・こわれたとき） */
+  var tc = 1, ts = 0;
+  function tproj(x, y, z, o) { return cam.proj(x * tc - y * ts, x * ts + y * tc, z, o); }
+  C.tproj = tproj;
+  function pw(r, a, y, o) { return tproj(Math.sin(a) * r, y, Math.cos(a) * r, o); }
   /* 4点の面がこちらを向いているか（画面での回り方） */
   function facing(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0; }
   /* 面の上の [0,1]x[0,1] に描くための変形（左下 o、右下 u、左上 v） */
@@ -93,15 +98,32 @@
     return U.clamp(f, 0, 1);
   }
   var glints = [], gIdx = 0;
+  function bulbHash(x, y, z) {
+    var la = Math.atan2(x, z) - L.rot;
+    var h = Math.sin(Math.round(la * 40) * 12.9898 + Math.round(y * 9) * 78.233) * 43758.5453;
+    return h - Math.floor(h);
+  }
   function addBulb(x, y, z, size, lv, ci) {
-    cam.proj(x, y, z, P);
+    if (lv > 0.001 && (L.outFrac > 0 || L.mode === 2)) {
+      var hh = bulbHash(x, y, z);
+      /* こわれたとき：いくつかの電球が消えている（直すと、また点く） */
+      if (L.outFrac > 0 && hh < L.outFrac) lv *= L.relapse > 0 && hh > L.outFrac - 0.12 ? 0.5 + 0.5 * Math.sin(L.t * 40) : 0.04;
+      /* きらきら：電球がひとつずつ、星のようにまたたく */
+      if (L.mode === 2) {
+        var tw = 0.5 + 0.5 * Math.sin(L.t * (2 + hh * 5) + hh * 60);
+        lv *= 0.25 + 0.95 * tw * tw;
+        if (tw > 0.985) ci = 0;
+      }
+    }
+    tproj(x, y, z, P);
     var sz = Math.max(2.2, size * P.s);
     bl.push(P.x, P.y, sz, lv, ci);
     /* にぎやかなときに、ときどき星のようにきらめく電球 */
     gIdx++;
-    if (L.party > 0.05 && lv > 0.6) {
+    var gk = Math.max(L.party, L.mode === 2 ? 0.7 : 0);
+    if (gk > 0.05 && lv > 0.6) {
       var h = Math.sin(gIdx * 12.9898 + Math.floor(L.t * 7) * 78.233) * 43758.5453; h -= Math.floor(h);
-      if (h < 0.06) glints.push(P.x, P.y, sz, ci, h / 0.06);
+      if (h < (L.mode === 2 ? 0.035 : 0.06)) glints.push(P.x, P.y, sz, ci, h / 0.06);
     }
   }
   function flushBulbs(ctx, offOnly) {
@@ -135,8 +157,14 @@
   }
   /* 色：にぎやかなときは 赤・こはく・緑・青・もも が並んで流れる */
   function chaseCol(i, grp) {
-    if (L.party < 0.3) return 0;
     var cs = [0, 2, 1, 3, 4, 5];
+    if (L.mode === 1) {
+      /* にじいろ：色が流れる（逆回りのときは逆に流れる） */
+      var q = i + Math.floor(L.t * 5) * (L.w < 0 ? -1 : 1) + grp;
+      q %= 5; if (q < 0) q += 5;
+      return q + 1;
+    }
+    if (L.party < 0.3) return 0;
     var k = i + (grp === 3 ? Math.floor(L.step / 2) : grp === 2 ? -L.step : L.step);
     k %= 6; if (k < 0) k += 6;
     return cs[k];
@@ -164,13 +192,28 @@
   }
 
   /* ---------- 更新：木馬の位置 ---------- */
-  C.update = function (rot) {
+  /* bobPh：上下の位相（ふつうは 4×回転角。オルガンを別の速さにすると音楽にあわせる）、amp：上下のはば、tilt：かたむき */
+  C.update = function (rot, bobPh, amp, tilt, dt) {
+    if (bobPh === undefined) { bobPh = C.K_BOB * rot; amp = 0.17; tilt = 0; dt = 0; }
+    tc = Math.cos(tilt || 0); ts = Math.sin(tilt || 0);
     for (var i = 0; i < horses.length; i++) {
       var h = horses[i], a = h.a + rot;
       h.wa = a;
-      h.bob = Math.sin(C.K_BOB * rot + h.ph);
-      h.wy = PY + h.h + 0.17 * h.s * h.bob;
-      h.wx = Math.sin(a) * h.r; h.wz = Math.cos(a) * h.r;
+      h.bob = Math.sin(bobPh + h.ph);
+      /* はねる（さわったとき） */
+      if (h.hopV || h.hop) {
+        h.hopV -= 9.8 * dt; h.hop += h.hopV * dt;
+        if (h.hop <= 0) { h.hop = 0; h.hopV = h.hopV < -1.2 ? -h.hopV * 0.3 : 0; }
+      }
+      /* くるりん（向きを1回転）・うしろ向き */
+      if (h.spinV) { h.spin += h.spinV * dt; if (h.spin >= U.TAU) { h.spin = 0; h.spinV = 0; } }
+      if (h.faceT !== undefined) {
+        if (h.faceD > 0) h.faceD -= dt;
+        else h.face = U.approach(h.face, h.faceT, 7, dt);
+      }
+      var lx = Math.sin(a) * h.r, lz = Math.cos(a) * h.r, ly = PY + h.h + amp * h.s * h.bob + h.hop;
+      h.lx = lx; h.ly = ly; h.lz = lz;
+      h.wx = lx * tc - ly * ts; h.wy = lx * ts + ly * tc; h.wz = lz;
     }
   };
 
@@ -182,6 +225,7 @@
     drawCeiling(ctx, rot); pm('ceiling');
     drawValance(ctx, rot, false);
     drawPlatform(ctx, rot); pm('platform');
+    if (C.onFloor) C.onFloor(ctx);
     /* 奥から順に：木馬（と柱）と中心の柱 */
     items.length = 0;
     for (var i = 0; i < horses.length; i++) {
@@ -211,7 +255,7 @@
     ctx.globalCompositeOperation = 'lighter';
     for (var i = 0; i < glints.length; i += 5) {
       var sz = glints[i + 2] * (1.6 + 1.2 * glints[i + 4]);
-      ctx.globalAlpha = U.clamp(L.party * (0.55 + 0.45 * Math.sin(glints[i + 4] * 9 + L.t * 20)), 0, 1);
+      ctx.globalAlpha = U.clamp(Math.max(L.party, L.mode === 2 ? 0.7 : 0) * (0.55 + 0.45 * Math.sin(glints[i + 4] * 9 + L.t * 20)), 0, 1);
       ctx.drawImage(GL.star, glints[i] - sz, glints[i + 1] - sz, sz * 2, sz * 2);
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -282,7 +326,7 @@
       ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(Q.x, Q.y); ctx.stroke();
       for (k = 0; k < 6; k++) {
         var r = 2.0 + k * 0.78;
-        addBulb(Math.sin(a) * r, ceilY(r) - 0.05, Math.cos(a) * r, 0.24, level(2, a - rot) * L.lit * chase(k + i, 6, 2), L.party > 0.5 && k % 2 ? chaseCol(k + i, 2) : 0);
+        addBulb(Math.sin(a) * r, ceilY(r) - 0.05, Math.cos(a) * r, 0.24, level(2, a - rot) * L.lit * chase(k + i, 6, 2), (L.party > 0.5 && k % 2) || L.mode === 1 ? chaseCol(k + i, 2) : 0);
       }
     }
     flushBulbs(ctx);
@@ -374,7 +418,7 @@
     /* 木馬の影（真上の電球から） */
     for (i = 0; i < horses.length; i++) {
       var h = horses[i];
-      cam.proj(h.wx, PY, h.wz, P);
+      tproj(h.lx, PY, h.lz, P);
       var w = 0.95 * h.s * P.s, hh = w * Math.max(0.06, (cam.y - PY) / P.d) * 1.1;
       ctx.globalAlpha = 0.25 + 0.45 * L.lit;
       ctx.drawImage(GL.shadow, P.x - w, P.y - hh, w * 2, hh * 2);
@@ -424,8 +468,9 @@
       resetXf(ctx);
       /* 電球：わくのつなぎめに縦に3つ、上の帯に1つ */
       var lv = level(1, a0 - rot) * L.lit;
-      for (var k2 = 0; k2 < 3; k2++) addBulb(Math.sin(a0) * (CR + 0.03), 1.25 + k2 * 0.95, Math.cos(a0) * (CR + 0.03), 0.2, lv * chase(k2 + i, 3, 1), 0);
-      addBulb(Math.sin(am) * (CR + 0.03), (CT + CIY) / 2, Math.cos(am) * (CR + 0.03), 0.22, lv * chase(i, 3, 1), 0);
+      var rc = L.mode === 1;
+      for (var k2 = 0; k2 < 3; k2++) addBulb(Math.sin(a0) * (CR + 0.03), 1.25 + k2 * 0.95, Math.cos(a0) * (CR + 0.03), 0.2, lv * chase(k2 + i, 3, 1), rc ? chaseCol(k2 + i, 1) : 0);
+      addBulb(Math.sin(am) * (CR + 0.03), (CT + CIY) / 2, Math.cos(am) * (CR + 0.03), 0.22, lv * chase(i, 3, 1), rc ? chaseCol(i, 2) : 0);
     }
     flushBulbs(ctx);
   }
@@ -488,11 +533,12 @@
     var fx = Math.cos(h.wa), fz = -Math.sin(h.wa);
     var rx = -vz, rz = vx;
     var rel = Math.atan2(fx * rx + fz * rz, -(fx * vx + fz * vz));
-    HS.pick(rel, pick);
+    HS.pick(rel + h.spin + h.face, pick);
     var ai = pick.i;
     var k = h.ss * h.s / HS.ppm;
+    var dark0 = !HS.sets[0];
     for (var set = 0; set < 2; set++) {
-      var alpha = set ? L.lit : 1;
+      var alpha = set ? (dark0 ? 1 : L.lit) : 1;
       if (alpha < 0.002 || (set === 0 && L.lit > 0.998)) continue;
       var arr = HS.sets[set]; if (!arr) continue;
       var sp = arr[set ? ai : pick.ie][h.v];
@@ -501,10 +547,14 @@
       else ctx.setTransform(d, 0, 0, d, h.sx * d, h.sy * d);
       ctx.drawImage(sp.c, -sp.ax * k, -sp.ay * k, sp.w * k, sp.h * k);
     }
+    /* 乗っているもの（帽子・荷物など） */
+    if (h.rider && C.onRider) { resetXf(ctx); ctx.globalAlpha = 1; C.onRider(ctx, h); }
     /* さわった木馬：ふわっと光る */
     if (h.glow > 0.02) {
       var sp2 = HS.sets[1] ? HS.sets[1][ai][h.v] : null;
       ctx.globalCompositeOperation = 'lighter';
+      if (pick.flip) ctx.setTransform(-d, 0, 0, d, h.sx * d, h.sy * d);
+      else ctx.setTransform(d, 0, 0, d, h.sx * d, h.sy * d);
       if (sp2) { ctx.globalAlpha = 0.6 * h.glow; ctx.drawImage(sp2.c, -sp2.ax * k, -sp2.ay * k, sp2.w * k, sp2.h * k); }
       resetXf(ctx);
       var gr = 1.25 * h.ss * h.s;
@@ -608,13 +658,15 @@
         ctx.bezierCurveTo(0.3, 0.75, 0.42, 0.25, 0.5, 0.5); ctx.bezierCurveTo(0.58, 0.75, 0.7, 0.25, 0.82, 0.5); ctx.stroke();
         ctx.beginPath(); ctx.arc(0.5, 0.5, 0.06, 0, U.TAU); ctx.fillStyle = shade(COL.gold, fk, 1.05); ctx.fill();
       }
+      /* 直したしるしの、ばんそうこう */
+      if (L.bandage && (i === 3 || i === 18)) bandage(ctx, fk);
       resetXf(ctx);
       /* 電球：上に3つ、下に3つ */
       var lv = level(4, am - rot) * L.lit;
       for (var j = 0; j < 3; j++) {
         var aa = b0 + (b1 - b0) * (j + 0.5) / 3;
         addBulb(Math.sin(aa) * (RB + 0.03), RB1 - 0.07, Math.cos(aa) * (RB + 0.03), 0.28, lv * chase(i * 3 + j, 3, 1), chaseCol(i * 3 + j, 1));
-        addBulb(Math.sin(aa) * (RB + 0.03), RB0 + 0.07, Math.cos(aa) * (RB + 0.03), 0.28, lv * chase(i * 3 + j + 2, 3, 1), 0);
+        addBulb(Math.sin(aa) * (RB + 0.03), RB0 + 0.07, Math.cos(aa) * (RB + 0.03), 0.28, lv * chase(i * 3 + j + 2, 3, 1), L.mode === 1 ? chaseCol(i * 3 + j + 3, 2) : 0);
       }
       /* 冠（飾り板の上の金の飾り）と、そのてっぺんの電球 */
       pw(RB, b0, RB1, P); pw(RB, b0, RB1 + 0.36, Q);
@@ -627,6 +679,20 @@
       addBulb(Math.sin(b0) * RB, RB1 + 0.42, Math.cos(b0) * RB, 0.32, lv * chase(i, 2, 3), chaseCol(i, 3));
     }
     flushBulbs(ctx);
+  }
+
+  function bandage(ctx, fk) {
+    ctx.save(); ctx.translate(0.5, 0.52); ctx.rotate(0.35);
+    for (var q = 0; q < 2; q++) {
+      if (q) ctx.rotate(-0.75);
+      ctx.fillStyle = shade([1.0, 0.78, 0.72], fk, 1.0);
+      roundRect(ctx, -0.36, -0.09, 0.72, 0.18, 0.09); ctx.fill();
+      ctx.fillStyle = shade([0.98, 0.9, 0.86], fk, 1.0);
+      ctx.fillRect(-0.09, -0.075, 0.18, 0.15);
+    }
+    ctx.fillStyle = shade([0.85, 0.6, 0.55], fk, 0.9);
+    for (var y = -1; y <= 1; y++) for (var x = -1; x <= 1; x++) { ctx.beginPath(); ctx.arc(x * 0.04, y * 0.035, 0.008, 0, U.TAU); ctx.fill(); }
+    ctx.restore();
   }
 
   /* てっぺん：小さな塔（明かりの窓）・丸屋根・金の玉・旗 */
@@ -665,12 +731,17 @@
     ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(Q.x, Q.y); ctx.stroke();
     ctx.fillStyle = shade(COL.gold, 0.9, 1.1);
     ctx.beginPath(); ctx.arc(P.x, P.y, 0.16 * P.s, 0, U.TAU); ctx.fill();
-    var fw = 0.9 * Q.s, fh = 0.42 * Q.s, wv = Math.sin(t * 3.1), wv2 = Math.sin(t * 3.1 - 1.4);
-    ctx.fillStyle = shade(COL.red, 0.8, 0.9);
-    ctx.beginPath(); ctx.moveTo(Q.x, Q.y);
-    ctx.quadraticCurveTo(Q.x + fw * 0.5, Q.y + fh * 0.1 * wv, Q.x + fw, Q.y + fh * (0.45 + 0.12 * wv2));
-    ctx.quadraticCurveTo(Q.x + fw * 0.5, Q.y + fh * (0.8 + 0.1 * wv), Q.x, Q.y + fh);
-    ctx.closePath(); ctx.fill();
+    /* 旗：速いほどはためく。逆回りでは反対になびく。こわれたときは外れている */
+    var fsp = 3.1 + 6 * Math.min(1.5, Math.abs(L.w || 0));
+    var fw = 0.9 * Q.s * (L.flagFlip ? -1 : 1), fh = 0.42 * Q.s, wv = Math.sin(t * fsp), wv2 = Math.sin(t * fsp - 1.4);
+    if (!L.flagOff) {
+      ctx.fillStyle = shade(COL.red, 0.8, 0.9);
+      ctx.beginPath(); ctx.moveTo(Q.x, Q.y);
+      ctx.quadraticCurveTo(Q.x + fw * 0.5, Q.y + fh * 0.1 * wv, Q.x + fw, Q.y + fh * (0.45 + 0.12 * wv2));
+      ctx.quadraticCurveTo(Q.x + fw * 0.5, Q.y + fh * (0.8 + 0.1 * wv), Q.x, Q.y + fh);
+      ctx.closePath(); ctx.fill();
+    }
+    C.topX = P.x; C.topY = P.y; C.topS = P.s; C.flagX = Q.x; C.flagY = Q.y;
     var top = level(6, 0) * L.lit * (L.party > 0.1 ? 0.75 + 0.25 * Math.sin(t * 9) : 1);
     /* さわる前の合図：てっぺんの電球がゆっくり息をするように光る */
     if (L.hint > 0.01) top = Math.max(top, L.hint * (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6), 2)));
@@ -725,6 +796,20 @@
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 
+  /* さわった場所にいちばん近い（手前の）木馬（光らせない） */
+  C.hitHorse = function (x, y, slack) {
+    var best = null, bd = 1e9;
+    for (var i = 0; i < horses.length; i++) {
+      var h = horses[i];
+      if (!h.ss) continue;
+      var r = (slack || 0.95) * h.ss * h.s, dx = x - h.sx, dy = (y - h.sy) * 1.25;
+      var dd = dx * dx + dy * dy;
+      if (dd > r * r) continue;
+      var score = h.d + Math.sqrt(dd) / h.ss;
+      if (score < bd) { bd = score; best = h; }
+    }
+    return best;
+  };
   /* さわった場所にいちばん近い（手前の）木馬を光らせる */
   C.touch = function (x, y) {
     var best = null, bd = 1e9;
@@ -742,5 +827,6 @@
     return best;
   };
   C.horses = horses;
-  C.RP = RP; C.PY = PY; C.RB = RB;
+  C.RP = RP; C.PY = PY; C.RB = RB; C.RB0 = RB0; C.RB1 = RB1; C.VB = VB; C.DMY = DMY; C.RFY = RFY; C.ceilY = ceilY;
+  C.pw = function (r, a, y, o) { return pw(r, a, y, o); };
 })(window);
