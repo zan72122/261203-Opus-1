@@ -171,7 +171,7 @@
         return;
       }
       /* 列車でいちばん近い点 */
-      var zN = tr.z, zT = tr.z + SK.train.LEN;
+      var zN = tr.z, zT = tr.z + (tr.len || SK.train.LEN);
       var zc = U.clamp(cam.z, zN, zT), dx = tr.x - cam.x, dz = zc - cam.z;
       var dn = Math.sqrt(dx * dx + dz * dz + 1.2);
       var vk = U.sat(tr.v / 79);
@@ -190,8 +190,8 @@
       var th = 0;
       if (dn < 30 && vk > 0.3) {
         var rel = cam.z - zN;
-        for (var k = 0; k < SK.train.NCAR; k++) {
-          var sp = SK.train.carSpan(k);
+        for (var k = 0; k < (tr.ncar || SK.train.NCAR); k++) {
+          var sp = SK.train.carSpan(k, tr.ncar);
           var b1 = Math.abs(rel - (sp[0] + 3.6)), b2 = Math.abs(rel - (sp[1] - 3.6));
           th += Math.exp(-b1 * b1 / 1.8) + Math.exp(-b2 * b2 / 1.8);
         }

@@ -7,14 +7,16 @@
 
   /* ---------- 寸法（m） ---------- */
   var NCAR = 16, CAR = 25, LEAD = 27.35, NOSE = 10.6, GAP = 0.32;
-  function carSpan(i) {
+  function carSpan(i, n) {
+    n = n || NCAR;
     if (i === 0) return [0, LEAD];
     var a = LEAD + GAP + (i - 1) * (CAR + GAP);
-    return [a, a + (i === NCAR - 1 ? LEAD : CAR)];
+    return [a, a + (i === n - 1 ? LEAD : CAR)];
   }
   TN.carSpan = carSpan;
   TN.LEN = carSpan(NCAR - 1)[1];
   TN.NCAR = NCAR;
+  TN.lenOf = function (n) { return carSpan(n - 1, n)[1]; };
 
   /* 断面：h（0 下 → 1 上）ごとの高さの区切り。帯や窓の境目を含む */
   var HS = [0, 0.053, 0.155, 0.25, 0.317, 0.335, 0.363, 0.432, 0.481, 0.668, 0.714, 0.77, 0.829, 0.875, 0.916, 0.95, 0.972, 0.99, 1.0];
@@ -98,8 +100,10 @@
   /* 光沢のある塗装：拡散＋周りの映りこみ（空・地面）＋太陽の照り返し */
   /* ホームの屋根の下では、夕方から照明が車体を照らす（ホーム側の面ほど明るい） */
   function canopyK(pz) { return U.sat((pz + 175) / 35) * U.sat((185 - pz) / 35); }
+  var SHINE = 0;
   function shade(alb, nx, ny, nz, px, py, pz, gloss, d) {
     var p = S.pal, ck = p.lights > 0 ? canopyK(pz) : 0;
+    gloss *= 1 + 0.7 * SHINE;
     S.light(alb, nx, ny, nz, 1, tmp, ck * (0.12 + 0.38 * Math.max(0, nx)) + 0.05);
     var vx = cam.x - px, vy = cam.y - py, vz = cam.z - pz, vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
     vx /= vl; vy /= vl; vz /= vl;
@@ -116,6 +120,7 @@
     var c0 = tmp[0] * (1 - f) + env[0] * f, c1 = tmp[1] * (1 - f) + env[1] * f, c2 = tmp[2] * (1 - f) + env[2] * f;
     var sd = rx * p.L[0] + ry * p.L[1] + rz * p.L[2];
     if (sd > 0.9 && p.sunI > 0) { var sp = Math.pow((sd - 0.9) / 0.1, 6) * p.sunI * gloss * 0.9; c0 += p.sun[0] * sp; c1 += p.sun[1] * sp; c2 += p.sun[2] * sp; }
+    if (SHINE > 0) { var bk = 1 + 0.08 * SHINE; c0 *= bk; c1 *= bk; c2 *= bk; }
     var out = [c0, c1, c2];
     if (d > 40) S.fog(out, d, out);
     return out;
@@ -123,7 +128,9 @@
 
   /* ---------- 列車 ---------- */
   TN.make = function (o) {
-    return { x: o.x !== undefined ? o.x : ST.TR[1], z: o.z, v: o.v || 0, vT: o.v || 0, dir: -1, light: o.light === undefined ? 1 : o.light, vis: 1, shutter: 1 / 60 };
+    var n = o.ncar || NCAR;
+    return { x: o.x !== undefined ? o.x : ST.TR[1], z: o.z, v: o.v || 0, vT: o.v || 0, dir: -1, light: o.light === undefined ? 1 : o.light, vis: 1, shutter: 1 / 60,
+      ncar: n, len: TN.lenOf(n), panto: 1, shine: o.shine || 0, foam: o.foam || 0, doors: 0 };
   };
   /* 鼻先からの距離 d → 世界の z（列車は -z へ進む） */
   function wz(tr, d) { return tr.z + d; }
@@ -137,7 +144,7 @@
   /* ---- 鼻を描く（rear=true で最後尾：向きが逆） ---- */
   function drawNose(ctx, tr, rear, dist) {
     var p = S.pal, cx = tr.x, yb = YR;
-    var base = rear ? wz(tr, TN.LEN) : wz(tr, 0), sg = rear ? -1 : 1;
+    var base = rear ? wz(tr, tr.len || TN.LEN) : wz(tr, 0), sg = rear ? -1 : 1;
     var nr = 2 * NH - 1, k, j;
     /* 輪の点を世界座標へ */
     var W = [];
@@ -265,7 +272,7 @@
     var glassC = shade(GLASS, 1, 0.05, 0, xw, (y0 + y1) / 2, wz(tr, (d0 + d1) / 2), 1.4, dist);
     var litC = [255, 236, 196];
     var c = U.mix(glassC, litC, lit * 0.85);
-    var a0 = d0 + (i === 0 ? 2.2 : 2.4), a1 = d1 - (i === NCAR - 1 ? 2.2 : 2.4);
+    var a0 = d0 + (i === 0 ? 2.2 : 2.4), a1 = d1 - (i === tr.ncar - 1 ? 2.2 : 2.4);
     if (lod === 2) {
       ctx.beginPath();
       if (cam.path(ctx, quadPts(xw, y0, wz(tr, a0), xw, y1, wz(tr, a0), xw, y1, wz(tr, a1), xw, y0, wz(tr, a1)), 4)) {
@@ -315,7 +322,7 @@
     if (lod === 0) {
       var doors = [];
       if (i !== 0) doors.push(d0 + 1.1);
-      if (i !== NCAR - 1) doors.push(d1 - 1.1 - 1.0);
+      if (i !== tr.ncar - 1) doors.push(d1 - 1.1 - 1.0);
       var dc = U.mix([60, 64, 70], litC, lit * 0.6), xd = cx + 1.693, q;
       ctx.beginPath();
       for (q = 0; q < doors.length; q++) {
@@ -324,6 +331,15 @@
         cam.path(ctx, quadPts(xd, YR + 1.3, wz(tr, db), xd, YR + 3.2, wz(tr, db), xd, YR + 3.2, wz(tr, db + 0.03 + bl), xd, YR + 1.3, wz(tr, db + 0.03 + bl)), 4);
       }
       ctx.fillStyle = U.rgb(dc, 0.5 * 0.03 / (0.03 + bl)); ctx.fill();
+      if (tr.doors > 0.02) {
+        /* ドアがひらく：明るい車内が見える */
+        ctx.beginPath();
+        for (q = 0; q < doors.length; q++) {
+          var o0 = doors[q] + 0.5 - 0.5 * tr.doors, o1 = doors[q] + 0.5 + 0.5 * tr.doors;
+          cam.path(ctx, quadPts(xd + 0.002, YR + 1.3, wz(tr, o0), xd + 0.002, YR + 3.2, wz(tr, o0), xd + 0.002, YR + 3.2, wz(tr, o1), xd + 0.002, YR + 1.3, wz(tr, o1)), 4);
+        }
+        ctx.fillStyle = U.rgb(U.mix([150, 146, 136], [255, 236, 200], 0.4 + 0.5 * p.lights)); ctx.fill();
+      }
       ctx.beginPath();
       for (q = 0; q < doors.length; q++) {
         var dw = doors[q];
@@ -373,26 +389,32 @@
     cam.path(ctx, quadPts(cx + 1.0, yr - 0.02, za, cx + 1.0, yr + 0.55, wz(tr, d - 1.2), cx + 1.0, yr + 0.55, wz(tr, d + 1.2), cx + 1.0, yr - 0.02, zb), 4);
     ctx.fillStyle = U.rgb(shade(WHITE, 0.6, 0.8, 0, cx + 1, yr, za, 0.8, dist)); ctx.fill();
     /* 腕（くの字）と上の舟 */
-    var ywire = YR + 5.0;
+    var pu = tr.panto === undefined ? 1 : tr.panto, ywire = YR + 5.0, ytop = yr + 0.5 + (ywire - 0.04 - yr - 0.5) * pu, ymid = yr + 0.35 + 0.6 * pu;
+    var dk = 1.4 - 0.9 * pu;
     ctx.beginPath();
-    cam.seg(ctx, cx + 0.3, yr + 0.35, wz(tr, d + 0.6), cx + 0.3, yr + 0.95, wz(tr, d - 0.8));
-    cam.seg(ctx, cx + 0.3, yr + 0.95, wz(tr, d - 0.8), cx + 0.3, ywire - 0.04, wz(tr, d + 0.1));
+    cam.seg(ctx, cx + 0.3, yr + 0.35, wz(tr, d + 0.6), cx + 0.3, ymid, wz(tr, d - 0.8 - dk));
+    cam.seg(ctx, cx + 0.3, ymid, wz(tr, d - 0.8 - dk), cx + 0.3, ytop, wz(tr, d + 0.1));
+    ywire = ytop + 0.04;
+    tr.pantoTop = tr.pantoTop || [];
     var ps = cam.proj(cx, yr, wz(tr, d)), lw = ps ? Math.max(0.6, 0.06 * ps.s) : 1;
     ctx.strokeStyle = U.rgb(S.fog([70, 72, 76], dist, tmp)); ctx.lineWidth = lw; ctx.stroke();
     ctx.beginPath();
     cam.seg(ctx, cx - 0.8, ywire - 0.04, wz(tr, d + 0.1), cx + 0.8, ywire - 0.04, wz(tr, d + 0.1));
     ctx.lineWidth = lw * 1.4; ctx.stroke();
+    tr.pantoTop.push([cx, ywire - 0.04, wz(tr, d + 0.1)]);
   }
 
   /* ---------- 列車全体 ---------- */
   TN.draw = function (ctx, tr, t) {
     if (!tr || !tr.vis) return [];
-    var lamps = [], i;
+    var lamps = [], i, NC = tr.ncar || NCAR;
     var blur = Math.abs(tr.v) * tr.shutter;
+    SHINE = tr.shine || 0;
+    tr.pantoTop = [];
     /* 遠い車両から順に描く（カメラからの近さ） */
     var order = [];
-    for (i = 0; i < NCAR; i++) {
-      var sp = carSpan(i), zc = wz(tr, (sp[0] + sp[1]) * 0.5);
+    for (i = 0; i < NC; i++) {
+      var sp = carSpan(i, NC), zc = wz(tr, (sp[0] + sp[1]) * 0.5);
       var dz = Math.max(0, Math.abs(zc - cam.z) - 13), dx = tr.x - cam.x;
       order.push([i, Math.sqrt(dz * dz + dx * dx)]);
     }
@@ -400,22 +422,54 @@
     for (var o = 0; o < order.length; o++) {
       i = order[o][0];
       var dist = order[o][1];
-      var s2 = carSpan(i);
+      var s2 = carSpan(i, NC);
       /* 画面の外の車両はとばす */
       var za = wz(tr, s2[0]), zb = wz(tr, s2[1]);
       var fa = (tr.x - cam.x) * cam.syw + (za - cam.z) * cam.cyw, fb = (tr.x - cam.x) * cam.syw + (zb - cam.z) * cam.cyw;
       if (fa < -2 && fb < -2) continue;
       if (dist > 3500) continue;
-      var b0 = s2[0] + (i === 0 ? NOSE : 0), b1 = s2[1] - (i === NCAR - 1 ? NOSE : 0);
-      if (i < NCAR - 1) drawGap(ctx, tr, s2[1], dist, blur);
+      var b0 = s2[0] + (i === 0 ? NOSE : 0), b1 = s2[1] - (i === NC - 1 ? NOSE : 0);
+      if (i < NC - 1) drawGap(ctx, tr, s2[1], dist, blur);
       if (dist < 70) drawBogies(ctx, tr, s2[0], s2[1], dist, t);
       drawBody(ctx, tr, i, b0, b1, dist, blur);
       if (i === 0) lamps = lamps.concat(drawNose(ctx, tr, false, dist));
-      if (i === NCAR - 1) lamps = lamps.concat(drawNose(ctx, tr, true, dist).map(function (q) { q.rear = 1; return q; }));
-      if ((i === 4 || i === 12) && dist < 1500) drawPanto(ctx, tr, s2[0] + 6, dist);
+      if (i === NC - 1) lamps = lamps.concat(drawNose(ctx, tr, true, dist).map(function (q) { q.rear = 1; return q; }));
+      if ((NC === 16 ? (i === 4 || i === 12) : (i === 2 || i === 5)) && dist < 1500) drawPanto(ctx, tr, s2[0] + 6, dist);
+      if (tr.foam > 0.02 && dist < 400) drawFoam(ctx, tr, s2[0], s2[1], i);
     }
+    SHINE = 0;
     tr.lamps = lamps;
     return lamps;
+  };
+
+  /* あわ（洗車機を速く通ったとき）：車体の横に白いかたまり */
+  function drawFoam(ctx, tr, d0, d1, i) {
+    var r = U.rng(31 + i * 7), n = Math.round((d1 - d0) / 2.2 * tr.foam), xs = tr.x + 1.72;
+    ctx.fillStyle = 'rgba(252,253,255,0.95)';
+    ctx.beginPath();
+    for (var k = 0; k < n; k++) {
+      var d = d0 + 1 + r() * (d1 - d0 - 2), y = YR + 0.9 + r() * 2.6, rr = 0.25 + r() * 0.45;
+      var q = cam.proj(xs, y, wz(tr, d)); if (!q) continue;
+      var R2 = rr * q.s; if (R2 < 0.6) continue;
+      ctx.moveTo(q.x + R2, q.y); ctx.arc(q.x, q.y, R2, 0, U.TAU);
+    }
+    ctx.fill();
+  }
+
+  /* ピカピカのきらめき（車体のあちこちで光る星） */
+  TN.drawShine = function (ctx, tr, t) {
+    if (!tr || !tr.vis || !(tr.shine > 0.3)) return;
+    var r = U.rng(77), n = Math.round(28 * Math.min(1.4, tr.shine)), NC = tr.ncar || NCAR, len = tr.len || TN.LEN;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (var k = 0; k < n; k++) {
+      var d = 3 + r() * (len - 6), y = YR + 1.0 + r() * 2.5, ph = r() * 10, sp = 0.7 + r() * 1.2;
+      var a = Math.pow(Math.max(0, Math.sin(t * sp + ph)), 8);
+      if (a < 0.05) continue;
+      var q = cam.proj(tr.x + 1.72, y, wz(tr, d)); if (!q) continue;
+      var R3 = Math.max(3, Math.min(22, 0.5 * q.s)) * a;
+      SK.ui.spark(ctx, q.x, q.y, R3, 'rgba(255,255,235,' + (0.9 * a).toFixed(3) + ')');
+    }
+    ctx.restore();
   };
 
   /* ---------- 前照灯のまぶしさ（最後に重ねる） ---------- */
@@ -493,9 +547,10 @@
   TN.drawShadow = function (ctx, tr, alpha) {
     if (!tr || !tr.vis) return;
     var o = ST.shOff(YT + 0.15), x0 = tr.x - 1.69, x1 = tr.x + 1.69;
-    var za = wz(tr, 2), zb = wz(tr, TN.LEN - 2), y = ST.YR - 0.16;
+    var LN = tr.len || TN.LEN;
+    var za = wz(tr, 2), zb = wz(tr, LN - 2), y = ST.YR - 0.16;
     /* 鼻は低いので、影の前のほうは短い */
-    var ol = ST.shOff(1.5), zr = wz(tr, NOSE * 0.75), zr2 = wz(tr, TN.LEN - NOSE * 0.75);
+    var ol = ST.shOff(1.5), zr = wz(tr, NOSE * 0.75), zr2 = wz(tr, LN - NOSE * 0.75);
     var P2 = [[x0, za], [x1, za], [x1, zb], [x0, zb],
       [x0 + ol[0], za + ol[1]], [x1 + ol[0], za + ol[1]], [x0 + ol[0], zb + ol[1]], [x1 + ol[0], zb + ol[1]],
       [x0 + o[0], zr + o[1]], [x1 + o[0], zr + o[1]], [x1 + o[0], zr2 + o[1]], [x0 + o[0], zr2 + o[1]]];

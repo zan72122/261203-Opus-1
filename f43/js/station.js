@@ -512,6 +512,15 @@
       d = dist(3, (zz0 + zz1) / 2);
       ctx.beginPath();
       if (cam.quad(ctx, 0, 0, zz0, WALLX, 0, zz0, WALLX, 0, zz1, 0, 0, zz1)) { ctx.fillStyle = col(A.floor, 0, 1, 0, 1, d); ctx.fill(); }
+      /* 線路から見たときのホームの側面（運転台から見える） */
+      if (cam.x < 0) {
+        ctx.beginPath();
+        if (cam.quad(ctx, 0, 0, zz0, 0, -0.25, zz0, 0, -0.25, zz1, 0, 0, zz1)) { ctx.fillStyle = col(A.edge, -1, 0, 0, 1, d); ctx.fill(); }
+        ctx.beginPath();
+        if (cam.quad(ctx, 0, -0.25, zz0, 0, -0.95, zz0, 0, -0.95, zz1, 0, -0.25, zz1)) { ctx.fillStyle = col([132, 130, 124], -1, 0, 0, 0.3, d); ctx.fill(); }
+        ctx.beginPath();
+        if (cam.quad(ctx, 0, -0.95, zz0, 0, YD, zz0, 0, YD, zz1, 0, -0.95, zz1)) { ctx.fillStyle = col([70, 70, 70], -1, 0, 0, 0, d); ctx.fill(); }
+      }
     }
     /* 床の汚れ・人がよく歩くところのすり減り */
     drawFloorWear(ctx);

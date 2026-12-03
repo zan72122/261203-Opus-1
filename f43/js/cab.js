@@ -26,7 +26,7 @@
       curve: -1, curveMax: 0, curves: [], bigT: 0,
       stop: { state: 'run', e: 0, tries: 0, still: 0, jolt: 0, smooth: 0 },
       atc: 0, wet: o.rain ? 1 : 0, rain: !!o.rain, slip: 0, horn: [], hornT: -9, melodyT: -9, buzzT: -9,
-      bumped: 0, result: null, doneT: -1, hintLever: 1, hintWash: 1, wiggle: {}, shine0: o.shine || 0, finish: o.onFinish || null,
+      bumped: 0, pantoUpSpark: 1, result: null, doneT: -1, hintLever: 1, hintWash: 1, wiggle: {}, shine0: o.shine || 0, finish: o.onFinish || null,
       log: []
     };
     R.wash.on = 0; R.wash.spin = 0; R.wash.brushIn = 0; R.wash.soap = 1;
@@ -710,7 +710,7 @@
       var wa = (-160 + 140 * st.wiper.ang) * D;
       ctx.beginPath(); ctx.moveTo(0, k * 0.45); ctx.lineTo(Math.cos(wa) * k * 0.75, k * 0.45 + Math.sin(wa) * k * 0.75); ctx.stroke();
     } else if (b === 'rev') {
-      var dir = st.rev > 0 ? -1 : 1;
+      var dir = st.rev > 0 ? 1 : -1;
       ctx.beginPath(); ctx.moveTo(0, -dir * k * 0.55); ctx.lineTo(k * 0.45, -dir * k * 0.05); ctx.lineTo(k * 0.18, -dir * k * 0.05); ctx.lineTo(k * 0.18, dir * k * 0.5); ctx.lineTo(-k * 0.18, dir * k * 0.5); ctx.lineTo(-k * 0.18, -dir * k * 0.05); ctx.lineTo(-k * 0.45, -dir * k * 0.05); ctx.closePath(); ctx.fill();
     } else if (b === 'door') {
       var o = st.doorA * k * 0.25;

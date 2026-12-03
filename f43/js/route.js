@@ -552,18 +552,45 @@
     }
     ctx.fillStyle = 'rgb(255,252,236)'; ctx.fill();
     /* 出口のふち（はり） */
-    at(b, PA); at(b + 0.6, PB);
+    at(b, PA);
+    side(PA, -4.4, pa, 0); side(PA, 4.4, pb, 0);
     ctx.beginPath();
-    if (wallq(ctx, 0, 0, 0) || true) {
-      side(PA, -4.4, pa, 0); side(PA, 4.4, pb, 0);
-      ctx.beginPath();
-      if (quad(ctx, pa[0], YR + 6.6, pa[1], pb[0], YR + 6.6, pb[1], pb[0], YR + 7.9, pb[1], pa[0], YR + 7.9, pa[1])) { ctx.fillStyle = col([96, 128, 176], 0, 0, -1, 0.3, 20); ctx.fill(); }
-    }
+    if (quad(ctx, pa[0], YR + 6.6, pa[1], pb[0], YR + 6.6, pb[1], pb[0], YR + 7.9, pb[1], pa[0], YR + 7.9, pa[1])) { ctx.fillStyle = col([96, 128, 176], 0, 0, -1, 0.3, 20); ctx.fill(); }
     LK = 0.05;
   }
 
-  /* 車止め（バックしすぎるとぽよん） */
-  R.drawBuffer = function () { };
+  /* 駅の区間（station.js が描いたあと）：標識と、ホームの停止位置のしるし */
+  R.drawLate = function (ctx, s0) {
+    var i;
+    for (i = 0; i < R.boards.length; i++) {
+      var bd = R.boards[i];
+      if (bd.s >= L_B && bd.s > s0 - 5 && bd.s < s0 + 900) drawBoard(ctx, bd);
+    }
+    if (R.STOP_S - s0 < 700 && R.STOP_S - s0 > -60) drawStopMark(ctx);
+  };
+  /* 停止位置：ホームのふちの黄色い線と、星のついた板（運転台の窓の横にくる） */
+  function drawStopMark(ctx) {
+    var d = dist(0.3, 0), t = SK.game.t;
+    LK = 0.4;
+    ctx.beginPath();
+    if (quad(ctx, 0.02, 0.012, -0.25, 0.85, 0.012, -0.25, 0.85, 0.012, 0.25, 0.02, 0.012, 0.25)) { ctx.fillStyle = 'rgb(255,214,60)'; ctx.fill(); }
+    boxAt(ctx, 0.35, 0.6, 0.05, 0, 1.9, Math.PI, [90, 92, 96], d);
+    var q = cam.proj(0.35, 2.25, 0.6); if (!q) { LK = 0.05; return; }
+    var r = Math.max(4, 0.42 * q.s);
+    ctx.save(); ctx.translate(q.x, q.y);
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#d23c3c'; ctx.lineWidth = Math.max(2, r * 0.16);
+    ctx.beginPath(); ctx.rect(-r, -r, r * 2, r * 2); ctx.fill(); ctx.stroke();
+    SK.ui.star(ctx, 0, 0, r * 0.7 * (1 + 0.08 * Math.sin(t * 5)), '#ffb800');
+    ctx.restore();
+    /* 遠くからでも分かる光 */
+    var gk = 0.5 + 0.5 * Math.sin(t * 4);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    var R2 = r * 3, gr = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, R2);
+    gr.addColorStop(0, 'rgba(255,220,100,' + (0.35 * gk).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,220,100,0)');
+    ctx.fillStyle = gr; ctx.fillRect(q.x - R2, q.y - R2, R2 * 2, R2 * 2);
+    ctx.restore();
+    LK = 0.05;
+  }
 
   /* 洗車機：門の形の骨組み・左右の回るブラシ・上のブラシ・水 */
   var BR = [[-2.25, 0], [2.25, 0]];
