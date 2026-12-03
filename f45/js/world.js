@@ -12,14 +12,16 @@
     ver: 0
   };
   /* 置き場所（見る人のまわりの弧の上） */
-  var POND = W.POND = { x: -18, z: 42, rx: 7.0, rz: 5.0 };
-  var HILL = W.HILL = { x: 27, z: 66, R: 13.5, H: 9 };
-  var HOUSE = W.HOUSE = { x: 16.5, z: 47.5, w: 6, d: 5, wall: 3.0, ridge: 5.3 };
-  var MAT = W.MAT = { x: 11.6, z: 39, s: 1.8 };
-  var CRATE_HOME = W.CRATE_HOME = { x: -10, z: 35 };
-  var BUCKET_HOME = W.BUCKET_HOME = { x: -13, z: 31 };
+  var POND = W.POND = { x: 18, z: 42, rx: 7.0, rz: 5.0 };
+  var HILL = W.HILL = { x: -29, z: 60, R: 12, H: 7 };
+  var HOUSE = W.HOUSE = { x: -15, z: 46, w: 6, d: 5, wall: 3.0, ridge: 5.3 };
+  var MAT = W.MAT = { x: -10.5, z: 40, s: 1.8 };
+  var CRATE_HOME = W.CRATE_HOME = { x: 10, z: 35 };
+  var BUCKET_HOME = W.BUCKET_HOME = { x: 12.5, z: 31.5 };
   var SOCK = W.SOCK = { x: 10.5, z: 47 };
   W.CRATE_HANG = 1.8; W.BUCKET_HANG = 1.55;
+  /* 山に水をまく所（見る人の側の中腹） */
+  (function () { var d = Math.hypot(HILL.x, HILL.z); HILL.px = HILL.x - HILL.x / d * 3; HILL.pz = HILL.z - HILL.z / d * 3; })();
 
   var lit = function (b, d, o) { return HL.land.lit(b, d, o); };
   var P = {}, Q = {}, R1 = {}, C = [0, 0, 0], C2 = [0, 0, 0];
@@ -365,7 +367,7 @@
     var miny = 1e9, maxy = -1e9, minx = 1e9, maxx = -1e9;
     for (i = 0; i < hl.length; i += 2) { miny = Math.min(miny, hl[i + 1]); maxy = Math.max(maxy, hl[i + 1]); minx = Math.min(minx, hl[i]); maxx = Math.max(maxx, hl[i]); }
     /* 色：かわいた土 → 緑 */
-    var dry = [192, 170, 112], grn = this.hill >= 2 ? [92, 150, 62] : [104, 154, 66];
+    var dry = [176, 164, 104], grn = this.hill >= 2 ? [92, 150, 62] : [104, 154, 66];
     U.mix(dry, grn, this.green, C);
     if (this.wetHill > 0) U.mix(C, U.mul(C, 0.78, C2), Math.min(1, this.wetHill), C);
     var top = lit(U.mul(C, 1.1, C2), dist, [0, 0, 0]), bot = lit(U.mul(C, 0.86, C2), dist, [0, 0, 0]);
@@ -418,7 +420,7 @@
     /* あふれた水：上から流れて、ふもとに水たまり */
     if (this.flood > 0.01) {
       /* 小屋にかくれない右手前へ流す */
-      var a0 = Math.atan2(-HILL.z, -HILL.x) + 0.6, fk = U.clamp(this.flood * 1.4, 0, 1);
+      var a0 = Math.atan2(-HILL.z, -HILL.x) - 0.2, fk = U.clamp(this.flood * 1.4, 0, 1);
       ctx.strokeStyle = 'rgba(150,200,240,' + (0.85 * fk).toFixed(3) + ')';
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -510,10 +512,10 @@
     /* 花だん（土）とひまわり */
     HL.fillPoly(ctx, [x0 + 0.2, 0.02, z0 - 1.15, x1 - 0.2, 0.02, z0 - 1.15, x1 - 0.2, 0.02, z0 - 0.35, x0 + 0.2, 0.02, z0 - 0.35], U.rgb(lit([120, 90, 62], d)));
     this.drawFlowers(ctx, d);
-    /* 届いた箱（小屋の左に積む） */
+    /* 届いた箱（小屋のヘリポート側に積む） */
     var n = Math.min(4, Math.round(this.stackA));
     for (var s = 0; s < n; s++) {
-      var bx = x0 - 1.3 - (s % 2) * 1.45, by = s >= 2 ? 0.9 : 0, bz = z0 + 1.2 + (s % 2) * 0.3;
+      var bx = h.x < 0 ? x1 + 1.3 + (s % 2) * 1.45 : x0 - 1.3 - (s % 2) * 1.45, by = s >= 2 ? 0.9 : 0, bz = z0 + 1.2 + (s % 2) * 0.3;
       drawCrateBox(ctx, bx, by + 0.9, bz, 0, 1, 0, 0.1 + s * 0.2, 6, false, 0, -1);
     }
     /* さわる所の箱 */

@@ -874,8 +874,8 @@
         break;
       case 'hill':
         var hl = W.HILL;
-        if (ld && ld.kind === 'bucket') list = [{ type: 'pour', x: hl.x - 2, z: hl.z - 3 }];
-        else list = [{ type: 'goto', x: hl.x - 2, y: hl.H + (ld ? 9 : 4.5), z: hl.z - 3 }];
+        if (ld && ld.kind === 'bucket') list = [{ type: 'pour', x: hl.px, z: hl.pz }];
+        else list = [{ type: 'goto', x: hl.px, y: hl.H + (ld ? 9 : 4.5), z: hl.pz }];
         if (!ld && W.hill >= 2) this.petalsT = 3;
         break;
       case 'house':
