@@ -306,40 +306,203 @@
   }
 
   A.BLUR = [0, 4, 12, 34, 90];   /* ぼかしの段階（テクスチャの画素） */
+
+  /* ---------- インキのパレット（4色と、まぜた色） ----------
+     インキは「4色の割合」f=[k,c,m,y]（合計1）であらわす。色＝各インキの透過を割合でかけあわせたもの（まぜると暗く・にごる） */
+  var PAL = A.PAL = [], palKey = {};
+  A.inkId = function (f) {
+    var s = f[0] + f[1] + f[2] + f[3]; if (!(s > 0)) return -1;
+    var q = [0, 0, 0, 0], key = '';
+    for (var k = 0; k < 4; k++) { q[k] = Math.round(f[k] / s * 6); key += q[k]; }
+    if (palKey[key] !== undefined) return palKey[key];
+    var qs = q[0] + q[1] + q[2] + q[3], col = [1, 1, 1];
+    for (k = 0; k < 4; k++) if (q[k]) for (var j = 0; j < 3; j++) col[j] *= Math.pow(INK[k][j] + 0.05, q[k] / qs);
+    for (j = 0; j < 3; j++) col[j] = U.clamp(col[j] - 0.05 * (1 - 0.6 * (q[0] / qs)), 0, 1);
+    var pure = -1; for (k = 0; k < 4; k++) if (q[k] === qs) pure = k;
+    var id = PAL.length;
+    PAL.push({ id: id, q: q, col: col, css: U.css(col), pure: pure });
+    palKey[key] = id;
+    return id;
+  };
+  for (var pk = 0; pk < 4; pk++) { var ff = [0, 0, 0, 0]; ff[pk] = 1; A.inkId(ff); }   /* 0..3 = 墨・藍・紅・黄 */
+
+  /* ---------- 刷りの記録（1ページ分） ----------
+     d: 各ユニットの濃さ（0..1.25）、ink: 各ユニットに入っていたインキ、rot: さかさま、dot: 飛んだインキの水玉（ユニットのビット）、
+     reg: 見当ずれ（0..2）、toast: こげ色（0..2）、ramp: 刷りはじめ（損紙）、hit: どこかのユニットを通った */
+  A.newRec = function () { return { d: [0, 0, 0, 0], ink: [-1, -1, -1, -1], rot: 0, dot: 0, reg: 0, toast: 0, ramp: false, hit: false, seen: 0 }; };
+  A.copyRec = function (r) { return { d: r.d.slice(), ink: r.ink.slice(), rot: r.rot, dot: r.dot, reg: r.reg, toast: r.toast, ramp: r.ramp, hit: r.hit, seen: r.seen || 0 }; };
+  A.EMPTY = A.newRec();
+  function qd(v) { return Math.max(0, Math.min(10, Math.round(v * 8))); }
+  A.recKey = function (r) {
+    var k = '';
+    for (var u = 0; u < 4; u++) { var q = qd(r.d[u]); k += q ? q + ':' + r.ink[u] + ',' : '0,'; }
+    return k + (r.rot ? 'r' : '') + (r.dot ? 'd' + r.dot : '') + (r.reg ? 'g' + r.reg : '') + (r.toast ? 't' + r.toast : '');
+  };
+  /* 段階どおり（正しい色・ちょうどの濃さ・ほかの変化なし）なら 0..4、ちがえば -1 */
+  function stdStage(r) {
+    if (r.rot || r.dot || r.reg || r.toast) return -1;
+    var n = 0;
+    for (var u = 0; u < 4; u++) {
+      var q = qd(r.d[u]);
+      if (q === 0) { if (n === u) continue; else return -1; }
+      if (q !== 8 || r.ink[u] !== u) return -1;
+      if (n !== u) return -1;
+      n++;
+    }
+    for (u = n; u < 4; u++) if (qd(r.d[u]) !== 0) return -1;
+    return n;
+  }
+  A.stdStage = stdStage;
+  A.isBlank = function (r) { return qd(r.d[0]) + qd(r.d[1]) + qd(r.d[2]) + qd(r.d[3]) === 0; };
+
+  /* 版ごとの「インキの濃さ」マスク（アルファ＝濃さ） */
+  function alphaMask(S, w, h, k) {
+    var c = U.canvas(w, h), x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data, n = w * h;
+    for (var i = 0; i < n; i++) { d[i * 4 + 3] = Math.round(U.sat(S[k][i]) * 255); }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  /* 版 u をインキ id の色で（色＝インキ、アルファ＝濃さ） */
+  function colorLayer(set, u, id, hi) {
+    var key = u + '_' + id + (hi ? 'h' : ''), c = set.lay[key];
+    if (c) return c;
+    var m = hi ? set.alpha2[u] : set.alpha[u];
+    c = U.canvas(m.width, m.height); var x = c.getContext('2d');
+    x.fillStyle = PAL[id] ? PAL[id].css : '#888'; x.fillRect(0, 0, m.width, m.height);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(m, 0, 0);
+    set.lay[key] = c;
+    return c;
+  }
+  /* 水玉（飛んだインキ）の並び：ページの番号で3通り */
+  var DOTS = [];
+  (function () {
+    for (var p = 0; p < 3; p++) {
+      var r = U.rng(31 + p * 17), list = [];
+      for (var i = 0; i < 26; i++) list.push([r(), r(), 0.012 + r() * r() * 0.05, r()]);
+      DOTS.push(list);
+    }
+  })();
+  var REGOFF = [[0, 0], [5, 2], [-4, 4], [3, -5]];   /* 見当ずれ：版ごとのずれの向き */
+  var TOAST = [null, [1, 0.88, 0.66], [0.93, 0.72, 0.45]];
+  /* 記録 r の絵を合成する */
+  function composeRec(set, r, hi) {
+    var w = hi ? TW * 2 : TW, h = hi ? TH * 2 : TH, sc = hi ? 2 : 1;
+    var c = U.canvas(w, h), x = c.getContext('2d');
+    x.fillStyle = U.css(PAPER); x.fillRect(0, 0, w, h);
+    if (r.rot) { x.translate(w, h); x.rotate(Math.PI); }
+    x.globalCompositeOperation = 'multiply';
+    for (var u = 0; u < 4; u++) {
+      var d = r.d[u]; if (qd(d) === 0 || r.ink[u] < 0) continue;
+      var lay = colorLayer(set, u, r.ink[u], hi), off = r.reg && u > 0 ? REGOFF[u] : REGOFF[0], g = r.reg * 0.8 * sc;
+      var ox = off[0] * g, oy = off[1] * g;
+      x.globalAlpha = Math.min(1, d); x.drawImage(lay, ox, oy, w, h);
+      if (d > 1.01) { x.globalAlpha = Math.min(1, d - 1); x.drawImage(lay, ox, oy, w, h); }
+    }
+    if (r.dot) {
+      var pat = DOTS[(r.dot >> 4) % 3];
+      for (u = 0; u < 4; u++) {
+        if (!(r.dot & (1 << u))) continue;
+        var id = r.ink[u] >= 0 ? r.ink[u] : u;
+        x.globalAlpha = 0.9; x.fillStyle = PAL[id].css;
+        x.beginPath();
+        for (var i = u; i < pat.length; i += 2) {
+          var q = pat[(i + u * 7) % pat.length], cx = q[0] * w, cy = q[1] * h, rr = q[2] * w * 1.6;
+          x.moveTo(cx + rr, cy); x.arc(cx, cy, rr, 0, U.TAU);
+          x.moveTo(cx + rr * 1.9, cy + rr * 0.6); x.arc(cx + rr * 1.5, cy + rr * 0.6, rr * 0.35, 0, U.TAU);
+        }
+        x.fill();
+      }
+    }
+    if (r.toast) {
+      x.globalAlpha = 1; x.fillStyle = U.css(TOAST[Math.min(2, r.toast)]);
+      x.fillRect(-w, -h, w * 3, h * 3);
+      var gr = x.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, w * 0.85);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, r.toast > 1 ? 'rgba(150,90,40,0.55)' : 'rgba(190,130,70,0.35)');
+      x.fillStyle = gr; x.fillRect(-w, -h, w * 3, h * 3);
+    }
+    return c;
+  }
+
   /* 絵柄 i の一式を作る */
   A.make = function (i) {
     var els = DESIGNS[i % DESIGNS.length]();
-    var S = separate(els, TW, TH), set = { id: i, stage: [], blur: [], layer: [] };
+    var S = separate(els, TW, TH), set = { id: i, stage: [], blur: [], layer: [], alpha: [], alpha2: [], lay: {} };
     for (var s = 0; s <= 4; s++) set.stage.push(compose(S, TW, TH, s));
-    for (var k = 0; k < 4; k++) set.layer.push(layer(S, TW, TH, k));
+    for (var k = 0; k < 4; k++) set.alpha.push(alphaMask(S, TW, TH, k));
     for (s = 1; s <= 4; s++) {
       set.blur[s] = [set.stage[s]];
       for (var b = 1; b < A.BLUR.length; b++) set.blur[s].push(blurX(set.stage[s], A.BLUR[b]));
     }
-    /* 近くで見る用の大きい絵（できあがり） */
+    /* 近くで見る用の大きい絵 */
     var S2 = separate(els, TW * 2, TH * 2);
     set.hi = compose(S2, TW * 2, TH * 2, 4);
-    set.cache = {}; set.cacheN = 0;
+    for (k = 0; k < 4; k++) set.alpha2.push(alphaMask(S2, TW * 2, TH * 2, k));
+    set.cache = new Map(); set.hiCache = new Map();
     return set;
   };
+  /* かべに飾る用：小さい一式（版のマスクだけ） */
+  var lite = {};
+  A.lite = function (i) {
+    if (lite[i]) return lite[i];
+    var els = DESIGNS[i % DESIGNS.length](), S = separate(els, TW, TH), set = { id: i, alpha: [], lay: {} };
+    for (var k = 0; k < 4; k++) set.alpha.push(alphaMask(S, TW, TH, k));
+    lite[i] = set;
+    return set;
+  };
+  A.thumb = function (design, r) { return composeRec(A.lite(design), r, false); };
 
-  /* インキの濃さ v=[k,c,m,y] のページの絵（段階どおりならできあいを、そうでなければ合成してためておく） */
-  var stdKey = ['0000', '1000', '1100', '1110', '1111'];
-  A.page = function (set, v, blurLevel) {
-    var q0 = Math.round(v[0] * 8), q1 = Math.round(v[1] * 8), q2 = Math.round(v[2] * 8), q3 = Math.round(v[3] * 8);
-    var bin = (q0 === 8 ? '1' : q0 === 0 ? '0' : 'x') + (q1 === 8 ? '1' : q1 === 0 ? '0' : 'x') + (q2 === 8 ? '1' : q2 === 0 ? '0' : 'x') + (q3 === 8 ? '1' : q3 === 0 ? '0' : 'x');
-    var st = stdKey.indexOf(bin);
+  function cacheGet(m, key, make) {
+    var c = m.get(key);
+    if (c) return c;
+    if (m.size > 56) { var n = 0; m.forEach(function (v, k) { if (n++ < 20) m.delete(k); }); }
+    c = make(); m.set(key, c);
+    return c;
+  }
+  /* 記録 r のページの絵（段階どおりならできあいを、そうでなければ合成してためておく） */
+  A.page = function (set, r, blurLevel) {
+    var st = stdStage(r);
     if (st === 0) return set.stage[0];
     if (st > 0) return blurLevel ? set.blur[st][blurLevel] : set.stage[st];
-    var key = q0 + '' + q1 + q2 + q3, c = set.cache[key];
-    if (c) return c;
-    if (set.cacheN > 40) { set.cache = {}; set.cacheN = 0; }
-    c = U.canvas(TW, TH); var x = c.getContext('2d');
-    x.drawImage(set.stage[0], 0, 0);
-    x.globalCompositeOperation = 'multiply';
-    var qs = [q0, q1, q2, q3];
-    for (var k = 0; k < 4; k++) if (qs[k] > 0) { x.globalAlpha = qs[k] / 8; x.drawImage(set.layer[k], 0, 0); }
-    set.cache[key] = c; set.cacheN++;
-    return c;
+    var key = A.recKey(r);
+    var base = cacheGet(set.cache, key, function () { return composeRec(set, r, false); });
+    if (!blurLevel) return base;
+    return cacheGet(set.cache, key + '~' + blurLevel, function () { return blurX(base, A.BLUR[blurLevel]); });
+  };
+  /* 大きい絵（パイルの上・見本・かべ） */
+  A.pageHi = function (set, r) {
+    if (stdStage(r) === 4) return set.hi;
+    var key = A.recKey(r);
+    return cacheGet(set.hiCache, key, function () { return composeRec(set, r, true); });
+  };
+
+  /* ---------- 刷り上がりの種類と出来 ----------
+     kind：どんな絵か（かべに飾る種類）。grade：2=大成功 1=ふつう 0=いまいち */
+  A.KINDS = ['great', 'good', 'pale', 'shift', 'swap', 'mix', 'upside', 'dots', 'lines', 'nolines', 'blank', 'toast', 'ribbon', 'crumple'];
+  A.judge = function (r) {
+    var u, has = 0, n = 0, swap = false, mix = false, lo = 9, hi = 0;
+    for (u = 0; u < 4; u++) {
+      var q = qd(r.d[u]);
+      if (q === 0) continue;
+      has |= 1 << u; n++;
+      var p = PAL[r.ink[u]];
+      if (!p) continue;
+      if (p.pure < 0) mix = true; else if (p.pure !== u) swap = true;
+      lo = Math.min(lo, r.d[u]); hi = Math.max(hi, r.d[u]);
+    }
+    var kind, grade = 1;
+    if (n === 0) kind = 'blank';
+    else if (mix) kind = 'mix';
+    else if (swap) kind = 'swap';
+    else if (r.rot) kind = 'upside';
+    else if (r.dot) kind = 'dots';
+    else if (r.toast) kind = 'toast';
+    else if (has === 1) kind = 'lines';
+    else if (!(has & 1)) kind = 'nolines';
+    else if (r.reg >= 1) { kind = 'shift'; grade = 0; }
+    else if (lo < 0.8) { kind = 'pale'; grade = 0; }
+    else if (has === 15 && lo >= 0.87 && hi <= 1.13) { kind = 'great'; grade = 2; }
+    else kind = 'good';
+    if (kind !== 'great' && kind !== 'good' && kind !== 'pale' && kind !== 'shift') grade = (lo < 0.8 || r.reg) ? 0 : 1;
+    return { kind: kind, grade: grade };
   };
 })(window);
