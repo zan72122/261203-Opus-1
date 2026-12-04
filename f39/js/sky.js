@@ -70,7 +70,8 @@
     var gr = c.createLinearGradient(0, 0, 0, Math.max(hy + 40, 1));
     gr.addColorStop(0, U.rgb(U.mix(S.mid, S.zen, U.sat(topAng / 0.7))));
     gr.addColorStop(U.clamp(1 - 0.35 / Math.max(0.3, topAng / 0.3), 0.05, 0.8), U.rgb(S.mid));
-    gr.addColorStop(Math.max(0.0, hy / (hy + 40) - 0.0001), U.rgb(S.hor));
+    /* 見下ろす時（地平線が画面の上の外）も 0..1 におさめる */
+    gr.addColorStop(U.clamp(hy / (hy + 40) - 0.0001, 0.81, 0.9999), U.rgb(S.hor));
     gr.addColorStop(1, U.rgb(S.hor));
     c.fillStyle = gr;
     c.fillRect(0, 0, Wd, H);
