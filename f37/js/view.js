@@ -85,6 +85,29 @@
   };
 
 
+  /* 箱の画面上の範囲（さわる所の判定用） */
+  D.sbox = function (x0, x1, y0, y1, z0, z1, pad) {
+    var a = 1e9, b = 1e9, c = -1e9, d = -1e9, xs = [x0, x1], ys = [y0, y1], zs = [z0, z1];
+    for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) for (var k = 0; k < 2; k++) {
+      var sx = cam.sx(xs[i], zs[k]), sy = cam.sy(ys[j], zs[k]);
+      if (sx < a) a = sx; if (sx > c) c = sx; if (sy < b) b = sy; if (sy > d) d = sy;
+    }
+    pad = pad || 0;
+    return { x0: a - pad, y0: b - pad, x1: c + pad, y1: d + pad };
+  };
+  /* 縦の面（z 一定）に絵を貼る（左上・右上・左下の3点の写し） */
+  D.texV = function (ctx, img, x0, y0, x1, y1, z) {
+    var dpr = V.dpr, ax = cam.sx(x0, z), ay = cam.sy(y1, z), bx = cam.sx(x1, z), by = cam.sy(y0, z);
+    ctx.drawImage(img, ax, ay, bx - ax, by - ay);
+  };
+  /* 3点（画面）に絵を写す：p0＝絵の左上、p1＝右上、p2＝左下 */
+  D.tri = function (ctx, img, p0x, p0y, p1x, p1y, p2x, p2y) {
+    var dpr = V.dpr, w = img.width, h = img.height;
+    ctx.setTransform(dpr * (p1x - p0x) / w, dpr * (p1y - p0y) / w, dpr * (p2x - p0x) / h, dpr * (p2y - p0y) / h, dpr * p0x, dpr * p0y);
+    ctx.drawImage(img, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+
   /* 水平な面 (x0..x1, 高さ y, z0..z1) に絵を貼る。絵の左右＝x、絵の上＝奥（z1）。奥行きの帯に分けて近似 */
   D.texFlat = function (ctx, img, su, sv, sw, sh, x0, x1, y, z0, z1, ns) {
     var dpr = V.dpr;
