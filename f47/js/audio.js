@@ -109,14 +109,14 @@
   };
 
   /* 浮上：水がわき上がる大きな音 */
-  A.breach = function () {
+  A.breach = function (P) {
     if (!ok()) return;
-    var c = A.ctx, t = c.currentTime + 0.02;
+    var c = A.ctx, t = c.currentTime + 0.02, pw = U.clamp(P === undefined ? 1 : P, 0.5, 1.4);
     var s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
     var f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.6;
     f.frequency.setValueAtTime(220, t); f.frequency.exponentialRampToValueAtTime(1300, t + 1.6); f.frequency.exponentialRampToValueAtTime(500, t + 3.2);
     var gn = c.createGain(); gn.gain.setValueAtTime(0, t);
-    gn.gain.linearRampToValueAtTime(0.22, t + 0.9); gn.gain.linearRampToValueAtTime(0.16, t + 2.4); gn.gain.linearRampToValueAtTime(0, t + 3.6);
+    gn.gain.linearRampToValueAtTime(0.22 * pw, t + 0.9); gn.gain.linearRampToValueAtTime(0.16 * pw, t + 2.4); gn.gain.linearRampToValueAtTime(0, t + 3.6);
     s.connect(f); f.connect(gn); gn.connect(master); s.start(t); s.stop(t + 3.7);
     var o = c.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(48, t); o.frequency.linearRampToValueAtTime(62, t + 1.5);
@@ -125,17 +125,17 @@
   };
 
   /* へさきが落ちる：ドーン＋ザバーン＋ぱらぱら */
-  A.slam = function () {
+  A.slam = function (P) {
     if (!ok()) return;
-    var c = A.ctx, t = c.currentTime + 0.01;
+    var c = A.ctx, t = c.currentTime + 0.01, pw = U.clamp(P === undefined ? 1 : P, 0.5, 1.3);
     var o = c.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.9);
-    var og = c.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.42, t + 0.02); og.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+    var og = c.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.42 * pw, t + 0.02); og.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
     o.connect(og); og.connect(master); o.start(t); o.stop(t + 1.7);
     var s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
     var f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.7;
     f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(380, t + 2.5);
-    var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.3, t + 0.05); gn.gain.exponentialRampToValueAtTime(0.002, t + 3);
+    var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.3 * pw, t + 0.05); gn.gain.exponentialRampToValueAtTime(0.002, t + 3);
     s.connect(f); f.connect(gn); gn.connect(master); s.start(t); s.stop(t + 3.1);
     var s2 = c.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true;
     var f2 = c.createBiquadFilter(); f2.type = 'highpass'; f2.frequency.value = 2200;
@@ -144,9 +144,10 @@
   };
 
   /* 汽笛：低くやわらかい「ボーッ」 */
-  A.horn = function () {
+  A.horn = function (dur) {
     if (!ok()) return;
-    var c = A.ctx, t = c.currentTime + 0.02, dur = 1.6;
+    var c = A.ctx, t = c.currentTime + 0.02;
+    dur = dur || 1.6;
     var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.8;
     var gn = c.createGain(); gn.gain.setValueAtTime(0, t);
     gn.gain.linearRampToValueAtTime(0.11, t + 0.18); gn.gain.setValueAtTime(0.11, t + dur); gn.gain.linearRampToValueAtTime(0, t + dur + 0.45);
@@ -156,5 +157,153 @@
       o.connect(og); og.connect(lp); o.start(t); o.stop(t + dur + 0.5);
     });
     lp.connect(gn); gn.connect(master);
+  };
+  /* ---------- ここから：遊びの反応の音（どれもやさしく、短く） ---------- */
+  function env(gn, t, a, peak, dec) {
+    gn.gain.setValueAtTime(0.0001, t);
+    gn.gain.linearRampToValueAtTime(peak, t + a);
+    gn.gain.exponentialRampToValueAtTime(0.0006, t + a + dec);
+  }
+  function osc(type, f0, f1, t, dur, vol, pan, a) {
+    var c = A.ctx, o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    var gn = c.createGain(); env(gn, t, a || 0.008, vol, dur);
+    o.connect(gn); panNode(gn, pan || 0).connect(master);
+    o.start(t); o.stop(t + dur + 0.05);
+    return o;
+  }
+  function noiseHit(t, type, f0, f1, q, dur, vol, pan) {
+    var c = A.ctx, s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    var f = c.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    var gn = c.createGain(); env(gn, t, 0.01, vol, dur);
+    s.connect(f); f.connect(gn); panNode(gn, pan || 0).connect(master);
+    s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  function now(d) { return A.ctx.currentTime + 0.01 + (d || 0); }
+
+  /* アヒル：ピュッ・ピュッ */
+  A.squeak = function (pan) {
+    if (!ok()) return;
+    for (var k = 0; k < 2; k++) {
+      var t = now(k * 0.16), c = A.ctx, o = c.createOscillator(); o.type = 'square';
+      o.frequency.setValueAtTime(1050, t); o.frequency.linearRampToValueAtTime(1500, t + 0.05); o.frequency.linearRampToValueAtTime(1150, t + 0.11);
+      var bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 2.5;
+      var gn = c.createGain(); env(gn, t, 0.01, 0.09, 0.12);
+      o.connect(bp); bp.connect(gn); panNode(gn, pan || 0).connect(master); o.start(t); o.stop(t + 0.16);
+    }
+  };
+  /* ブイの鐘：チーン */
+  A.bell = function (pan) {
+    if (!ok()) return;
+    var t = now(), base = 820;
+    [[1, 0.05, 2.2], [2.76, 0.022, 1.2], [5.4, 0.012, 0.6]].forEach(function (p) { osc('sine', base * p[0], 0, t, p[2], p[1], pan, 0.004); });
+  };
+  /* 船の汽笛：プッ・プッ（n 回、高さ f） */
+  A.toot = function (n, f, pan, delay) {
+    if (!ok()) return;
+    var c = A.ctx;
+    for (var k = 0; k < n; k++) {
+      var t = now((delay || 0) + k * 0.42), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1300;
+      var gn = c.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.05, t + 0.04); gn.gain.setValueAtTime(0.05, t + 0.24); gn.gain.linearRampToValueAtTime(0, t + 0.32);
+      [f, f * 1.006].forEach(function (fr) { var o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(lp); o.start(t); o.stop(t + 0.35); });
+      lp.connect(gn); panNode(gn, pan || 0).connect(master);
+    }
+  };
+  /* カモメ：キュー、キュー */
+  A.gull = function (pan) {
+    if (!ok()) return;
+    var n = 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (var k = 0; k < n; k++) {
+      var t = now(k * 0.24), c = A.ctx, o = c.createOscillator(); o.type = 'triangle';
+      var f0 = 1500 + Math.random() * 300;
+      o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 1.15, t + 0.04); o.frequency.exponentialRampToValueAtTime(f0 * 0.62, t + 0.19);
+      var gn = c.createGain(); env(gn, t, 0.015, 0.035, 0.18);
+      o.connect(gn); panNode(gn, pan || 0).connect(master); o.start(t); o.stop(t + 0.24);
+    }
+  };
+  /* 見つけた！：キラン */
+  A.chime = function () {
+    if (!ok()) return;
+    [1046.5, 1318.5, 1568, 2093].forEach(function (f, k) { osc('sine', f, 0, now(k * 0.09), 0.9, 0.045, 0, 0.005); osc('triangle', f * 2, 0, now(k * 0.09), 0.3, 0.012, 0, 0.005); });
+  };
+  /* ソナー：ピーン…（深いところ） */
+  A.sonar = function () {
+    if (!ok()) return;
+    osc('sine', 1180, 1170, now(), 1.6, 0.05, 0, 0.01);
+    osc('sine', 1180, 1170, now(0.55), 1.2, 0.018, 0.2, 0.01);
+  };
+  /* 空気を抜いて潜る：プシュー＋ごぼごぼ */
+  A.vent = function () {
+    if (!ok()) return;
+    noiseHit(now(), 'highpass', 1800, 2400, 0.5, 1.3, 0.09, 0);
+    for (var k = 0; k < 5; k++) bloop(0.08, 120 + Math.random() * 120, (Math.random() - 0.5) * 0.4, 0.08);
+  };
+  /* ぷかっ（ゆっくり浮かぶ） */
+  A.pop = function () {
+    if (!ok()) return;
+    osc('sine', 170, 520, now(), 0.16, 0.16, 0, 0.01);
+    noiseHit(now(0.05), 'lowpass', 1600, 500, 0.7, 0.6, 0.05, 0);
+  };
+  /* 小さなものが水に落ちる：ちゃぽん */
+  A.plop = function (size, pan) {
+    if (!ok()) return;
+    size = size || 1;
+    osc('sine', 600 / size, 1300 / size, now(), 0.09, 0.1, pan, 0.004);
+    noiseHit(now(0.02), 'lowpass', 2200, 600, 0.7, 0.35 * size, 0.04 * size, pan);
+  };
+  /* レンズをふく：キュッ */
+  A.wipe = function () {
+    if (!ok()) return;
+    noiseHit(now(), 'bandpass', 3200, 1600, 3, 0.16, 0.05, 0);
+    osc('sine', 2200, 2900, now(), 0.08, 0.015, 0, 0.004);
+  };
+  /* よいしょ（ゆれる船をささえる） */
+  A.heave = function (pan) {
+    if (!ok()) return;
+    osc('sine', 150, 105, now(), 0.22, 0.12, pan, 0.01);
+    noiseHit(now(0.03), 'bandpass', 700, 500, 4, 0.18, 0.03, pan);
+  };
+  /* きらきら（大成功・直った） */
+  A.sparkle = function () {
+    if (!ok()) return;
+    [784, 988, 1175, 1568, 1976, 2349].forEach(function (f, k) { osc('triangle', f, 0, now(k * 0.07), 0.55, 0.028, (k % 2 ? 0.3 : -0.3), 0.004); });
+  };
+  /* ぽよん（浮き輪） */
+  A.boing = function (pan) {
+    if (!ok()) return;
+    var t = now(), c = A.ctx, o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.08); o.frequency.exponentialRampToValueAtTime(260, t + 0.35);
+    var lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 18; lg.gain.value = 25; lfo.connect(lg); lg.connect(o.frequency);
+    var gn = c.createGain(); env(gn, t, 0.01, 0.12, 0.4);
+    o.connect(gn); panNode(gn, pan || 0).connect(master); o.start(t); o.stop(t + 0.45); lfo.start(t); lfo.stop(t + 0.45);
+  };
+  /* 大きな波が岸の岩にあたる：ザッパーン */
+  A.shore = function () {
+    if (!ok()) return;
+    noiseHit(now(), 'lowpass', 3200, 380, 0.6, 2.4, 0.2, 0);
+    noiseHit(now(0.4), 'highpass', 2500, 2500, 0.5, 1.8, 0.05, 0);
+    osc('sine', 70, 40, now(), 0.9, 0.18, 0, 0.02);
+  };
+  /* 海をなでる：さらさら */
+  A.shh = function (pan) {
+    if (!ok()) return;
+    noiseHit(now(), 'bandpass', 1100, 800, 0.8, 0.45, 0.03, pan);
+  };
+  /* 丸窓のあかり：ポッ */
+  A.lamp = function () {
+    if (!ok()) return;
+    osc('sine', 880, 1320, now(), 0.09, 0.06, 0.4, 0.004);
+  };
+  /* ハート：ポロン */
+  A.heart = function () {
+    if (!ok()) return;
+    osc('sine', 880, 0, now(), 0.5, 0.04, 0, 0.005); osc('sine', 1318.5, 0, now(0.12), 0.6, 0.035, 0, 0.005);
+  };
+  /* ありがとう：ポッポー（漁船）とチリン */
+  A.thanks = function () {
+    if (!ok()) return;
+    A.toot(2, 392, -0.3); A.sparkle();
   };
 })(window);
