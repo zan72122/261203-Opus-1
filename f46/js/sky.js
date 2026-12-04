@@ -115,6 +115,7 @@
       if (t >= 1) break;
     }
     ctx.fillStyle = gr; ctx.fillRect(0, 0, W, Math.max(0, hy + 2));
+    starsAndMoon(ctx, hy);
     /* 太陽のほうの明るさ */
     var S = env.S;
     cam.projDir(env.sunAz, Math.max(env.sunEl, -2 * DEG), P);
@@ -134,6 +135,29 @@
       ctx.restore();
     }
   };
+
+  /* 夜の星と三日月（遅く出港したときの夜） */
+  var MC = [0, 0, 0];
+  function starsAndMoon(ctx, hy) {
+    var k = U.smooth(1.16, 1.36, env.S);
+    if (k < 0.02) return;
+    ctx.fillStyle = 'rgb(255,250,230)';
+    for (var i = 0; i < 150; i++) {
+      var az = (-135 + U.hash(i * 3 + 1) * 120) * DEG, el = (1.5 + Math.pow(U.hash(i * 3 + 2), 1.8) * 30) * DEG;
+      cam.projDir(az, el, P); if (P.z <= 0 || P.y > hy - 3 || P.x < 0 || P.x > V.W) continue;
+      var tw = 0.6 + 0.4 * Math.sin(drift * 3 + i * 1.7), r = 0.6 + U.hash(i * 3 + 3) * 1.1;
+      ctx.globalAlpha = k * tw * U.smooth(0, 4 * DEG, el);
+      ctx.fillRect(P.x - r, P.y - r, r * 2, r * 2);
+    }
+    cam.projDir(-86 * DEG, 8.5 * DEG, P);
+    if (P.z > 0) {
+      var mr = Math.max(7, cam.F * Math.tan(0.9 * DEG));
+      ctx.globalAlpha = k;
+      ctx.fillStyle = 'rgb(255,246,210)'; ctx.beginPath(); ctx.arc(P.x, P.y, mr, 0, U.TAU); ctx.fill();
+      sky.colAt(8.5, MC); ctx.fillStyle = U.rgb(MC); ctx.beginPath(); ctx.arc(P.x + mr * 0.45, P.y - mr * 0.2, mr * 0.9, 0, U.TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
 
   /* 太陽の円盤（雲より前、海の地平線で切れる） */
   sky.drawSun = function (ctx) {
