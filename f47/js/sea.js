@@ -353,7 +353,7 @@
       /* 流れる速さ（m/s → テクセル/s） */
       sc[0] = (sc[0] + tl.def.vel[0] * dt * TN / T) % TN;
       sc[1] = (sc[1] + tl.def.vel[1] * dt * TN / T * (0.7 + 0.3 * S.calm)) % TN;
-      var layerA = S.detailA * (n === 0 ? 0.85 : 0.6) * (0.45 + 0.55 * S.calm);
+      var layerA = Math.min(1, S.detailA * (n === 0 ? 0.85 : 0.6) * (0.45 + 0.55 * Math.min(1.35, S.calm)));
       for (var k = 0; k < strips.length; k++) {
         var st = strips[k], z = st.z;
         var sxp = f * T / (TN * z), syp = sxp * h / z;
@@ -362,7 +362,7 @@
         while (ay < 0.7 && lv < 6) { ay *= 2; lv++; }
         var m = getMip(tl, lu, lv);
         var fade = z < 500 ? 1 : U.sstep(ZMAX, 500, z);
-        ctx.globalAlpha = layerA * fade;
+        ctx.globalAlpha = U.sat(layerA * fade);
         var yc = (st.y0 + st.y1) * 0.5;
         var vc = -(z / T) * TN + sc[1];
         var ox = cx - sc[0] * sxp, oy = yc - vc * syp;
