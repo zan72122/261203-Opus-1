@@ -35,7 +35,8 @@
   W.build = function (rollR, dancerY) {
     var r = LY.roll, ch = LY.chill;
     nodes.length = 0;
-    nodes.push({ x: r.x, y: r.y, r: rollR, s: -rollR, d: -1 });
+    var fl = W.flip ? 1 : -1;
+    nodes.push({ x: r.x, y: r.y, r: rollR, s: fl * rollR, d: fl });
     nodes.push({ x: LY.idler1.x, y: LY.idler1.y, r: LY.idler1.r, s: -LY.idler1.r, d: -1 });
     nodes.push({ x: LY.dancer.x, y: dancerY, r: LY.dancer.r, s: LY.dancer.r, d: 1 });
     nodes.push({ x: LY.idler2.x, y: LY.idler2.y, r: LY.idler2.r, s: -LY.idler2.r, d: -1 });
@@ -96,11 +97,11 @@
     W.feed = 0;              /* 送った長さ */
     W.v = 0;                 /* 紙の速さ m/s */
     W.pages = {};            /* ページ番号 → [k,c,m,y] */
-    W.lastS = [];
+    W.lastS = {};
     W.blur = 0;
   };
-  W.ink = function (p) { return W.pages[p] || ZERO; };
-  var ZERO = [0, 0, 0, 0];
+  W.rec = function (p) { return W.pages[p] || A.EMPTY; };
+  W.recNew = function (p) { return W.pages[p] || (W.pages[p] = A.newRec()); };
   /* 紙を送る */
   W.advance = function (ds) {
     W.feed += ds;
@@ -110,19 +111,14 @@
       for (var k in W.pages) if (+k < lim) delete W.pages[k];
     }
   };
-  /* 各ユニットの胴を通ったページに今の濃さを刷る。
-     ダンサーが動くと通り道の長さが変わるので、胴の所の紙の位置を前のフレームから覚えておいて、その間を刷る */
-  W.print = function (dens) {
-    for (var u = 0; u < 4; u++) {
-      var sNew = W.feed - W.lAtX(LY.units[u].xc), sOld = W.lastS[u];
-      if (sOld === undefined) sOld = sNew;
-      var pA = Math.ceil(sOld / L - 0.5 + 1e-9), pB = Math.floor(sNew / L - 0.5);
-      for (var p = pA; p <= pB; p++) {
-        var rec = W.pages[p] || (W.pages[p] = [0, 0, 0, 0]);
-        rec[u] = dens[u];
-      }
-      W.lastS[u] = Math.max(sOld, sNew);
-    }
+  /* 通り道の位置 l を、ページのまん中が通りすぎたら fn(記録, ページ番号)。
+     ダンサーが動くと通り道の長さが変わるので、前のフレームの位置を覚えておいて、その間を全部 */
+  W.pass = function (id, l, fn) {
+    var sNew = W.feed - l, sOld = W.lastS[id];
+    if (sOld === undefined) sOld = sNew;
+    var pA = Math.ceil(sOld / L - 0.5 + 1e-9), pB = Math.floor(sNew / L - 0.5);
+    for (var p = pA; p <= pB; p++) fn(W.recNew(p), p);
+    W.lastS[id] = Math.max(sOld, sNew);
   };
   /* ---------- 描く ---------- */
   var tmp = {}, PAPER = A.PAPER;
@@ -155,9 +151,9 @@
     for (var pg = p0; pg <= p1; pg++) {
       var s0 = Math.max(sA, pg * L), s1 = Math.min(sB, (pg + 1) * L);
       if (s1 - s0 < 1e-5) continue;
-      var ik = W.ink(pg);
-      if (ik[0] + ik[1] + ik[2] + ik[3] === 0) continue;   /* 何も刷っていない所は下地のまま */
-      var img = A.page(set, ik, blur);
+      var rc = W.pages[pg];
+      if (!rc || (A.isBlank(rc) && !rc.toast)) continue;   /* 何も刷っていない所は下地のまま */
+      var img = A.page(set, rc, blur);
       /* s が大きい＝上流＝絵の左 */
       var u0 = TW * (1 - (s1 / L - pg)), u1 = TW * (1 - (s0 / L - pg));
       var l0 = feed - s1, l1 = feed - s0;        /* l0 < l1 */
@@ -183,6 +179,11 @@
       RP.draw.mv(ctx, tx, ty, z0); RP.draw.ln(ctx, bx, by, z0); RP.draw.ln(ctx, bx, by, z1); RP.draw.ln(ctx, tx, ty, z1); ctx.closePath(); ctx.fill();
     }
   }
+  /* カッターの先（切らずに流れる紙の帯）：直線の区間を描く */
+  W.drawPiece = function (ctx, p, la, lb, shade) {
+    if (lb - la < 1e-4) return;
+    drawStraight(ctx, p, la, lb, W.blurLevel(), shade || 0);
+  };
   /* 速さに合わせたぼかしの段階 */
   W.blurLevel = function () {
     var px = W.v * (1 / 60) * A.TW / L;   /* 1フレームで動くテクスチャの画素 */
