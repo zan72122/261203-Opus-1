@@ -305,6 +305,11 @@
     return out;
   };
   S.rad = rad; S.deckTop = deckTop; S.sailEdges = sailEdges;
+  /* 潜望鏡の柱の位置（へさきから m） */
+  var scopeU0 = -1;
+  S.scopeU = function () { if (scopeU0 < 0) scopeU0 = sailEdges(SAIL.top)[0] + 2.6; return scopeU0; };
+  /* 潜望鏡のてっぺん（海の上の座標） */
+  S.scopeTop = function (out) { return S.toWorld(S.scopeU(), SAIL.top + 4.6 * S.scope, out); };
 
   function setXform(ctx, mirror, y0) {
     var sc = cam.f / S.Z, x = cam.px(S.X, S.Z), y = cam.py(S.Y, S.Z);
