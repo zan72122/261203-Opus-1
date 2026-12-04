@@ -2,21 +2,23 @@
 (function (g) {
   'use strict';
   var SB = g.SB, U = SB.U, V = SB.view, cam = SB.cam, K = SB.sky, I = SB.island, SE = SB.sea, SUB = SB.sub, F = SB.fx, A = SB.audio, G = SB.game;
+  var O = SB.obj, P = SB.scope, L = SB.lens, B = SB.badge;
   var canvas = document.getElementById('c');
   V.init(canvas);
   var ctx = V.ctx;
   var t00 = g.performance.now();
 
-  SE.init(); F.init(); G.init();
+  SE.init(); F.init();
   /* 確認用：?ms=N で海の大きな面の細かさを固定 */
   var msFix = parseInt(SB.param('ms', '0'), 10) || 0;
   if (msFix) SE.ms = msFix;
   else SE.ms = (g.innerWidth || 1024) > 1100 ? 6 : 5;
   function doResize() {
-    V.resize(); K.resize(); I.resize(); SE.resize(); SUB.resize();
+    V.resize(); K.resize(); I.resize(); SE.resize(); SUB.resize(); O.resize(); P.layout();
     K.update(G.S, 0, true); I.S = -1; I.update(G.S);
   }
   doResize();
+  G.init();
   /* 最初に一度、盛り上がり・泡・波の輪のある海を計算しておく（途中で急に重くならないように） */
   (function warm() {
     var d = SE.dome, keep = { A: d.A, boil: d.boil, slick: d.slick };
@@ -43,14 +45,20 @@
   function autoTap(dt) {
     atT -= dt; if (atT > 0) return;
     atT = auto === 'fast' ? 0.15 : 0.9;
-    G.tap(Math.random() * cam.W, Math.random() * cam.H);
+    var ax = Math.random() * cam.W, kind = G.down(ax, Math.random() * cam.H);
+    G.up(kind, ax);
   }
   function step(dt) {
     if (auto) autoTap(dt);
     G.update(dt);
     if (fixS !== '') G.S = parseFloat(fixS) || 0;
     SE.update(dt, G.t);
+    O.update(dt, G.t);
     F.update(dt, G.t);
+    P.update(dt, G);
+    L.update(dt);
+    B.update(dt);
+    holdTick(dt);
   }
   if (skip > 0) {
     while (!SUB.bakeStep(1000)) { }
@@ -68,16 +76,25 @@
     var a = g.performance.now();
     SE.drawBase(ctx, t);
     st.macro += g.performance.now() - a;
-    I.drawReflection(ctx, t, SE.calm);
-    SUB.drawReflection(ctx, t, Sd, SE.calm);
+    I.drawReflection(ctx, t, Math.min(1, SE.calm));
+    SUB.drawReflection(ctx, t, Sd, Math.min(2.5, SE.calm));
     SUB.drawShadow(ctx, t);
     SE.drawDetail(ctx, dt);
     F.drawSurface(ctx, t);
     SE.drawSparkles(ctx, dt);
     F.drawBack(ctx);
+    O.drawBack(ctx, t);
     SUB.draw(ctx, t, Sd);
+    O.drawFront(ctx, t);
     F.drawFront(ctx, t);
+    F.drawRainbow(ctx);
     F.drawMist(ctx);
+    O.drawAir(ctx, t);
+    F.drawGlints(ctx);
+    P.capture();
+    L.draw(ctx);
+    P.draw(ctx, t, G);
+    B.draw(ctx);
     if (G.fade > 0.002) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(14,20,34,' + U.smooth(G.fade).toFixed(3) + ')';
@@ -85,17 +102,47 @@
     }
   }
 
-  /* ---------- 入力：どこをさわってもよい ---------- */
+  /* ---------- 入力：さわる（どこを・何回・どの間隔で）／長押し（潜る）／なでる（波をしずめる・水滴をふく） ---------- */
   function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  var ptrs = {};
   canvas.addEventListener('pointerdown', function (e) {
     if (e.cancelable) e.preventDefault();
     A.unlock();
     var p = pos(e);
-    G.tap(p.x, p.y);
+    var kind = G.down(p.x, p.y);
+    ptrs[e.pointerId] = { x0: p.x, y0: p.y, x: p.x, y: p.y, t: 0, kind: kind, hold: false, stroke: false };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
   }, { passive: false });
+  canvas.addEventListener('pointermove', function (e) {
+    var q = ptrs[e.pointerId];
+    if (!q) return;
+    var p = pos(e);
+    if (!q.hold && (q.stroke || Math.sqrt((p.x - q.x0) * (p.x - q.x0) + (p.y - q.y0) * (p.y - q.y0)) > 26)) {
+      q.stroke = true;
+      G.stroke(q.x, q.y, p.x, p.y);
+    }
+    q.x = p.x; q.y = p.y;
+  });
+  function endPtr(e) {
+    var q = ptrs[e.pointerId];
+    A.unlock();
+    if (!q) return;
+    delete ptrs[e.pointerId];
+    if (q.hold) G.holdEnd(q.kind);
+    else if (!q.stroke) G.up(q.kind, q.x0, q.y0);
+  }
+  canvas.addEventListener('pointerup', endPtr);
+  canvas.addEventListener('pointercancel', endPtr);
+  /* 0.42秒はなさずにいたら長押し */
+  function holdTick(dt) {
+    for (var id in ptrs) {
+      var q = ptrs[id];
+      q.t += dt;
+      if (!q.hold && !q.stroke && q.t > 0.42 && (q.kind === 'sea' || q.kind === 'sub')) q.hold = G.holdStart(q.kind) ? true : false;
+    }
+  }
   /* iPad の Safari は指をはなしたときでないと音を出せないことがある */
   document.addEventListener('touchend', function () { A.unlock(); }, { passive: true });
-  canvas.addEventListener('pointerup', function () { A.unlock(); });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
     document.addEventListener(n, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
