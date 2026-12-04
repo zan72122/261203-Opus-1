@@ -1,5 +1,5 @@
 /* からくり時計台 — 空・雲・まわりの家なみ・石だたみの広場・木・街灯。時間帯（S）で色が変わる。
-   S：0 = 昼（2時すぎ）、1 = 夕方の金色、1.6 = 夕焼け、2 = たそがれ（街灯がつく） */
+   S：0 = 昼（2時すぎ）、1 = 夕方の金色、1.6 = 夕焼け、2 = たそがれ（街灯がつく）、3 = 真夜中（星と月） */
 (function (g) {
   'use strict';
   var KT = g.KT, U = KT.U, L = KT.L, V = KT.view;
@@ -9,12 +9,12 @@
 
   /* ---------- 色のキーフレーム ---------- */
   var K = {
-    top: [[0, hex('#3d72c4')], [1, hex('#4a6fae')], [1.6, hex('#3c4f8a')], [2, hex('#232f60')], [2.4, hex('#18204a')]],
-    mid: [[0, hex('#7aa7df')], [1, hex('#9fb4d2')], [1.6, hex('#b08aa4')], [2, hex('#6c5780')], [2.4, hex('#43406a')]],
-    hor: [[0, hex('#cfe0ee')], [1, hex('#f6d9a8')], [1.6, hex('#ffb070')], [2, hex('#f08a62')], [2.4, hex('#b06a68')]],
+    top: [[0, hex('#3d72c4')], [1, hex('#4a6fae')], [1.6, hex('#3c4f8a')], [2, hex('#232f60')], [2.4, hex('#18204a')], [3, hex('#0a1029')]],
+    mid: [[0, hex('#7aa7df')], [1, hex('#9fb4d2')], [1.6, hex('#b08aa4')], [2, hex('#6c5780')], [2.4, hex('#43406a')], [3, hex('#16204a')]],
+    hor: [[0, hex('#cfe0ee')], [1, hex('#f6d9a8')], [1.6, hex('#ffb070')], [2, hex('#f08a62')], [2.4, hex('#b06a68')], [3, hex('#2b3966')]],
     /* 地面の色をかける */
-    gnd: [[0, [1, 1, 1]], [0.7, [0.86, 0.80, 0.74]], [1.2, [0.62, 0.56, 0.56]], [1.7, [0.46, 0.42, 0.48]], [2.1, [0.30, 0.30, 0.40]], [2.4, [0.24, 0.25, 0.36]]],
-    sunA: [[0, 0], [0.7, 0.15], [1.2, 0.55], [1.7, 0.9], [2.1, 0.55], [2.4, 0.3]]
+    gnd: [[0, [1, 1, 1]], [0.7, [0.86, 0.80, 0.74]], [1.2, [0.62, 0.56, 0.56]], [1.7, [0.46, 0.42, 0.48]], [2.1, [0.30, 0.30, 0.40]], [2.4, [0.24, 0.25, 0.36]], [3, [0.17, 0.18, 0.31]]],
+    sunA: [[0, 0], [0.7, 0.15], [1.2, 0.55], [1.7, 0.9], [2.1, 0.55], [2.4, 0.3], [2.9, 0]]
   };
   SC.pal = function (S) {
     var P = SC.P || (SC.P = {});
@@ -24,6 +24,8 @@
     P.sunA = U.keyed(K.sunA, S);
     /* 絵の切りかえの重み：a1 昼→夕方、a2 夕方→たそがれ */
     P.a1 = U.sstep(0.15, 1.15, S); P.a2 = U.sstep(1.15, 1.95, S);
+    /* 夜の深さ（星・月・さらに暗く） */
+    P.n = U.sstep(2.3, 3.0, S); P.star = U.sstep(2.05, 2.8, S);
     return P;
   };
 
@@ -53,7 +55,61 @@
       rg2.addColorStop(1, 'rgba(255,150,100,0)');
       ctx.fillStyle = rg2; ctx.fillRect(0, 0, W, H);
     }
+    if (P.star > 0.01) drawStars(ctx, P);
   };
+  /* ---------- 星と月 ---------- */
+  var stars = [];
+  function makeStars() {
+    var r = U.rng(909), n = Math.round(150 * Math.max(1, L.W * L.H / (1194 * 834)));
+    stars = [];
+    for (var i = 0; i < n; i++) {
+      var y = Math.pow(r(), 1.4) * (L.hy - 10);
+      stars.push({ x: r() * L.W, y: y, r: 0.6 + Math.pow(r(), 3) * 1.6, f: 0.8 + r() * 2.5, ph: r() * 6.3, c: r() });
+    }
+  }
+  SC.t = 0;
+  SC.extraStars = 0;           /* 星空のからくりのときに増える */
+  function drawStars(ctx, P) {
+    var a = P.star, t = SC.t, i, boost = SC.extraStars;
+    for (i = 0; i < stars.length; i++) {
+      var s0 = stars[i];
+      var tw = 0.55 + 0.45 * Math.sin(t * s0.f + s0.ph);
+      var al = a * (0.35 + 0.65 * tw) * (s0.r > 1.3 ? 1 : 0.8);
+      if (al < 0.02) continue;
+      var rr = s0.r * (1 + boost * 0.8 * tw);
+      ctx.fillStyle = s0.c < 0.2 ? 'rgba(255,225,190,' + al.toFixed(3) + ')' : s0.c > 0.85 ? 'rgba(200,220,255,' + al.toFixed(3) + ')' : 'rgba(255,255,245,' + al.toFixed(3) + ')';
+      ctx.fillRect(s0.x - rr * 0.5, s0.y - rr * 0.5, rr, rr);
+      if (s0.r > 1.6 || boost > 0.05 && s0.r > 1.1) {
+        var k = (s0.r > 1.6 ? 0.35 : 0) + boost * 0.5;
+        ctx.fillStyle = 'rgba(255,255,240,' + (al * k).toFixed(3) + ')';
+        ctx.fillRect(s0.x - rr * 2.2, s0.y - 0.35, rr * 4.4, 0.7); ctx.fillRect(s0.x - 0.35, s0.y - rr * 2.2, 0.7, rr * 4.4);
+      }
+    }
+    /* 月（三日月）とそのまわりの光 */
+    var mx = L.W * 0.84, my = L.H * 0.13, mr = Math.min(L.W, L.H) * 0.035;
+    var gl = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 5);
+    gl.addColorStop(0, 'rgba(255,245,210,' + (0.28 * P.n).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(255,245,210,0)');
+    ctx.fillStyle = gl; ctx.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+    var ms = moonSprite(mr);
+    ctx.globalAlpha = U.sstep(0.0, 0.6, P.n);
+    ctx.drawImage(ms, mx - mr * 1.1, my - mr * 1.1, mr * 2.2, mr * 2.2);
+    ctx.globalAlpha = 1;
+  }
+  var moonC = null, moonR = 0;
+  function moonSprite(mr) {
+    if (moonC && moonR === mr) return moonC;
+    var sc = 2 * Math.max(1, V.dpr0), n = Math.ceil(mr * 2.2 * sc);
+    moonC = U.canvas(n, n); moonR = mr;
+    var c = moonC.getContext('2d'), R = n / 2.2;
+    c.translate(n / 2, n / 2);
+    var gr = c.createRadialGradient(-R * 0.3, R * 0.2, R * 0.1, 0, 0, R);
+    gr.addColorStop(0, 'rgb(255,250,222)'); gr.addColorStop(1, 'rgb(240,226,178)');
+    c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fillStyle = gr; c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath(); c.arc(R * 0.48, -R * 0.26, R * 0.9, 0, TAU); c.fill();
+    return moonC;
+  }
+  SC.moonPos = function () { return { x: L.W * 0.84, y: L.H * 0.13 }; };
 
   /* ---------- 雲（わた雲。焼いた絵を3色ぶん持つ） ---------- */
   var clouds = [];
@@ -548,7 +604,7 @@
 
   SC.bake = function () {
     var dpr = V.dpr0;
-    makeHouses(); layoutProps();
+    makeHouses(); layoutProps(); makeStars();
     /* 雲 */
     var sizes = [[300, 90, 0.10, 0.16], [210, 70, 0.42, 0.10], [380, 110, 0.74, 0.20], [170, 55, 0.95, 0.07], [260, 80, 0.25, 0.30]];
     clouds = [];
@@ -563,6 +619,7 @@
       cl.day = cloudColor(cf, [0.70, 0.75, 0.85], [1, 1, 1], [0.1, 0.1, 0.1]);
       cl.eve = cloudColor(cf, [0.66, 0.54, 0.62], [1.0, 0.84, 0.66], [0.3, 0.2, 0.1]);
       cl.dusk = cloudColor(cf, [0.38, 0.32, 0.46], [1.0, 0.62, 0.5], [0.4, 0.2, 0.1]);
+      cl.night = cloudColor(cf, [0.10, 0.12, 0.22], [0.30, 0.33, 0.48], [0.25, 0.25, 0.3]);
     }
     /* 家なみ */
     var flat = bakeBuildings(dpr), R = flat.R;
@@ -597,18 +654,26 @@
       if (cl.x - cw / 2 > L.W + 20) cl.x = -cw / 2 - 20;
       var x = cl.x - cw / 2, y = cl.y - ch * 0.5;
       ctx.globalAlpha = 1;
-      xfade(ctx, cl, P, x, y, cw, ch);
+      if (P.n < 0.99) xfade(ctx, cl, P, x, y, cw, ch, 1 - P.n, true);
+      if (P.n > 0.01) { ctx.globalAlpha = P.n * 0.8; ctx.drawImage(cl.night, x, y, cw, ch); }
     }
     ctx.globalAlpha = 1;
   };
   /* 昼 → 夕方 → たそがれ の絵を重ねて切りかえる */
-  function xfade(ctx, o, P, x, y, w, h) {
+  function xfade(ctx, o, P, x, y, w, h, al, noDark) {
     /* 重ねるのは隣りあう2枚だけ（半透明のふちが濃くならないように） */
-    ctx.globalAlpha = 1;
+    al = al === undefined ? 1 : al;
+    ctx.globalAlpha = al;
     if (P.a2 >= 0.997) ctx.drawImage(o.dusk, x, y, w, h);
-    else if (P.a2 > 0.003) { ctx.drawImage(o.eve, x, y, w, h); ctx.globalAlpha = P.a2; ctx.drawImage(o.dusk, x, y, w, h); }
+    else if (P.a2 > 0.003) { ctx.drawImage(o.eve, x, y, w, h); ctx.globalAlpha = P.a2 * al; ctx.drawImage(o.dusk, x, y, w, h); }
     else if (P.a1 >= 0.997) ctx.drawImage(o.eve, x, y, w, h);
-    else { ctx.drawImage(o.day, x, y, w, h); if (P.a1 > 0.003) { ctx.globalAlpha = P.a1; ctx.drawImage(o.eve, x, y, w, h); } }
+    else { ctx.drawImage(o.day, x, y, w, h); if (P.a1 > 0.003) { ctx.globalAlpha = P.a1 * al; ctx.drawImage(o.eve, x, y, w, h); } }
+    /* 夜：同じ絵を乗算で重ねて、さらに暗く（形のあるところだけ暗くなる） */
+    if (P.n > 0.01 && !noDark) {
+      ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.75 * P.n * al;
+      ctx.drawImage(o.dusk, x, y, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.globalAlpha = 1;
   }
   SC.xfade = xfade;
