@@ -2,7 +2,7 @@
 (function (g) {
   'use strict';
   var RW = g.RW, U = RW.U, V = RW.view, W = RW.world, T = RW.terrain, S = RW.sky, R = RW.rope, G = RW.game;
-  var C = RW.cloud, A = RW.audio;
+  var C = RW.cloud, A = RW.audio, HU = RW.hud;
   var canvas = document.getElementById('c');
   V.init(canvas);
   var ctx = V.ctx;
@@ -12,6 +12,7 @@
   W.make();
   S.set(0);
   G.init();
+  if (HU) HU.init();
   var booting = true, bootStart = U.now(), bootMs = 0;
   var lightK = -1, relightRow = 0, relightFast = true;
 
@@ -68,9 +69,13 @@
     S.drawSun(ctx);
     var t1 = U.now();
     if (C) { C.update(dt); C.drawBand(ctx, useHi && hiA > 0.5 ? T.hi : B); }
+    if (HU) HU.drawUnder(ctx);
     drawObjects(ctx);
     tm.objs = U.now() - t1;
     drawHint(ctx);
+    var t2 = U.now();
+    if (HU) HU.draw(ctx);
+    tm.hud = U.now() - t2;
     if (G.fade > 0) { ctx.fillStyle = 'rgba(0,0,0,' + U.smooth(G.fade).toFixed(3) + ')'; ctx.fillRect(0, 0, V.W, V.H); }
     tm.total = U.now() - t0;
   }
@@ -132,16 +137,31 @@
   }
 
   /* ---------- 入力 ---------- */
+  /* 画面の上の遊び（HUD）が先。HUD の外は 景色をさわった（手をふる・出発） */
   var downs = {};
+  function pos(e) { var r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   canvas.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     if (A) A.unlock();
     if (booting) return;
-    var r = canvas.getBoundingClientRect();
+    var p = pos(e);
     downs[e.pointerId] = 1;
-    G.tap(e.clientX - r.left, e.clientY - r.top);
+    try { if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId); } catch (er) { /* なにもしない */ }
+    if (HU && HU.down(e.pointerId, p[0], p[1])) return;
+    G.tap(p[0], p[1]);
   }, { passive: false });
-  function up(e) { if (A) A.unlock(); delete downs[e.pointerId]; }
+  canvas.addEventListener('pointermove', function (e) {
+    if (!downs[e.pointerId] || !HU) return;
+    var p = pos(e);
+    HU.move(e.pointerId, p[0], p[1]);
+  });
+  function up(e) {
+    if (A) A.unlock();
+    if (!downs[e.pointerId]) return;
+    delete downs[e.pointerId];
+    var p = pos(e);
+    if (HU) HU.up(e.pointerId, p[0], p[1]);
+  }
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('pointerleave', up);
   document.addEventListener('touchend', function () { if (A) A.unlock(); }, { passive: true });
   ['touchstart', 'touchmove', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (n) {
@@ -151,7 +171,7 @@
   /* ---------- 画面サイズ ---------- */
   var resizeT = 0;
   g.addEventListener('resize', function () { resizeT = 0.3; });
-  document.addEventListener('visibilitychange', function () { if (A) A.pause(document.hidden); last = 0; });
+  document.addEventListener('visibilitychange', function () { if (A) A.pause(document.hidden); last = 0; if (document.hidden && HU) { HU.cancelAll(); downs = {}; } });
 
   /* ---------- 重いときは地形の解像度を下げる（行ったり来たりしない） ---------- */
   var ft = [], lastAdapt = 0, rsCeil = 0.5, rsFixed = U.qp('rs');
@@ -191,6 +211,7 @@
     if (!W.done()) W.step(3);
     if (resizeT > 0) { resizeT -= dt; if (resizeT <= 0) { V.resize(); lastCam = ''; } }
     for (var s = 0; s < SPEED; s++) G.update(dt);
+    if (HU) HU.update(dt);
     /* 雲の下か上かで、日ざしの強さを切りかえる（雲の中で切りかえるので目立たない） */
     var und = G.cam.y < W.CLOUD_BASE + 60 ? 1 : 0;
     if (und !== S.under) { S.under = und; S.set(G.k); lightK = -1; }
@@ -224,15 +245,20 @@
   }
 
   g.F39 = {
-    G: G, V: V, W: W, T: T, S: S, R: R,
+    G: G, V: V, W: W, T: T, S: S, R: R, P: RW.cargo, H: HU, A: A,
     buildMs: function () { return bootMs; },
     stat: function () {
       return {
         t: +G.t.toFixed(2), phase: G.phase, pt: +G.pt.toFixed(2), k: +G.k.toFixed(3), sA: +G.sA.toFixed(1), v: +G.vA.toFixed(1),
-        camY: +V.y.toFixed(1), terrain: +tm.terrain.toFixed(2), objs: +tm.objs.toFixed(2), total: +tm.total.toFixed(2),
+        camY: +V.y.toFixed(1), hud: +(tm.hud || 0).toFixed(2), terrain: +tm.terrain.toFixed(2), objs: +tm.objs.toFixed(2), total: +tm.total.toFixed(2),
         samples: T.stat.samples, rs: T.rs, dpr: V.dpr, frames: frames, boot: Math.round(bootMs), worldDone: W.done()
       };
     },
-    render: render
+    render: render,
+    /* 確かめ用：時間を進める（1/30秒きざみ） */
+    step: function (sec) {
+      var n = Math.round(sec * 30);
+      for (var i = 0; i < n; i++) { G.update(1 / 30); if (HU) HU.update(1 / 30); G.events.length = 0; }
+    }
   };
 })(window);
