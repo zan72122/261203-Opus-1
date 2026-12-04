@@ -254,6 +254,12 @@
       ctx.beginPath(); ctx.arc(0, y, r * 1.02, PI * 1.02, TAU * 0.99); ctx.quadraticCurveTo(r * 0.4 - sn * r * 0.4, y - r * 0.55, -r, y - r * 0.05);
       ctx.fillStyle = C(hair); ctx.fill();
     }
+    /* 後ろ向き：髪で頭の後ろをおおう */
+    if (q <= -0.2 && hair) {
+      ctx.beginPath(); ctx.arc(0, y, r * 1.02, 0, TAU); ctx.fillStyle = C(hair); ctx.fill();
+      ctx.strokeStyle = C(hair, 0.7); ctx.lineWidth = r * 0.08;
+      ctx.beginPath(); ctx.arc(r * 0.1, y - r * 0.1, r * 0.35, -0.5, 2.6); ctx.stroke();
+    }
     /* 顔（向きに合わせて横にずれる） */
     if (q > -0.2) {
       var fx = -sn * r * 0.62, sx = Math.max(0.25, q);
@@ -306,15 +312,19 @@
       legs(ctx, [0.92, 0.9, 0.86], [0.1, 0.08, 0.07], Math.sin(p.ph * PI));
       torso(ctx, -0.38, -0.74, 0.3, 0.27, [0.16, 0.26, 0.6]);
       ctx.fillStyle = C([0.92, 0.9, 0.86]); ctx.fillRect(-0.135, -0.48, 0.27, 0.04);
-      ctx.strokeStyle = C([0.95, 0.92, 0.85]); ctx.lineWidth = 0.025;
-      ctx.beginPath(); ctx.moveTo(-0.12, -0.72); ctx.lineTo(0.12, -0.45); ctx.stroke();
-      buttons(ctx, 0.0, -0.68, 3, 0.07);
+      var bk = Math.cos(p.psi) < -0.2;
+      if (!bk) {
+        ctx.strokeStyle = C([0.95, 0.92, 0.85]); ctx.lineWidth = 0.025;
+        ctx.beginPath(); ctx.moveTo(-0.12, -0.72); ctx.lineTo(0.12, -0.45); ctx.stroke();
+        buttons(ctx, 0.0, -0.68, 3, 0.07);
+      }
       /* 太鼓 */
-      ctx.beginPath(); ctx.ellipse(0, -0.42, 0.17, 0.05, 0, 0, TAU); ctx.fillStyle = C([0.95, 0.93, 0.88]); ctx.fill();
+      if (!bk) ctx.beginPath(); ctx.ellipse(0, -0.42, 0.17, 0.05, 0, 0, TAU); ctx.fillStyle = C([0.95, 0.93, 0.88]); ctx.fill();
       ctx.fillStyle = hgr(ctx, -0.17, 0.17, [0.75, 0.14, 0.12], 1.2, 1, 0.65); ctx.fillRect(-0.17, -0.42, 0.34, 0.17);
       ctx.beginPath(); ctx.ellipse(0, -0.25, 0.17, 0.05, 0, 0, PI); ctx.fill();
       ctx.strokeStyle = C([0.95, 0.85, 0.5]); ctx.lineWidth = 0.012;
       ctx.beginPath(); for (var z = 0; z < 6; z++) { ctx.moveTo(-0.17 + z * 0.068, -0.41); ctx.lineTo(-0.136 + z * 0.068, -0.26); } ctx.stroke();
+      if (bk) { ctx.fillStyle = hgr(ctx, -0.15, 0.15, [0.16, 0.26, 0.6], 1.1, 1, 0.7); ctx.fillRect(-0.15, -0.72, 0.3, 0.36); ctx.fillStyle = C([0.92, 0.9, 0.86]); ctx.fillRect(-0.15, -0.48, 0.3, 0.04); }
       /* うで・ばち */
       var aL = -0.9 + beat * 0.9 * (Math.sin(p.ph * PI) > 0 ? 1 : 0.3), aR = 0.9 - beat * 0.9 * (Math.sin(p.ph * PI) < 0 ? 1 : 0.3);
       limb(ctx, -0.15, -0.7, 0.22, 0.07, aL, [0.16, 0.26, 0.6], SKIN);
@@ -325,6 +335,7 @@
         ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + (s[0] < 0 ? 0.12 : -0.12), hy + 0.1); ctx.stroke();
       });
       head(ctx, -0.86, 0.11, p.psi, [0.35, 0.22, 0.12]);
+      if (p.hatOff || p.cap) return;
       /* 筒形の帽子と羽根 */
       ctx.fillStyle = hgr(ctx, -0.1, 0.1, [0.08, 0.08, 0.1], 1.6, 1, 0.8);
       ctx.fillRect(-0.09, -1.12, 0.18, 0.2);
@@ -332,7 +343,7 @@
       ctx.beginPath(); ctx.ellipse(0.02, -1.17, 0.04, 0.08, 0.2, 0, TAU); ctx.fillStyle = C([0.92, 0.2, 0.18]); ctx.fill();
     },
     dancer: function (ctx, p) {
-      var spin = p.spin || 0, flare = 1 + 0.25 * Math.abs(Math.sin(spin * 2));
+      var bk = Math.cos(p.psi) < -0.2, spin = bk ? 0 : p.spin || 0, flare = 1 + 0.25 * Math.abs(Math.sin(spin * 2));
       legs(ctx, [0.97, 0.95, 0.92], [0.55, 0.12, 0.1], 0);
       /* スカート */
       ctx.beginPath(); ctx.moveTo(-0.22 * flare, -0.3); ctx.quadraticCurveTo(-0.15, -0.55, -0.1, -0.6); ctx.lineTo(0.1, -0.6); ctx.quadraticCurveTo(0.15, -0.55, 0.22 * flare, -0.3);
@@ -340,8 +351,10 @@
       ctx.fillStyle = hgr(ctx, -0.22, 0.22, [0.82, 0.16, 0.18], 1.2, 1, 0.65); ctx.fill();
       /* 白いエプロン */
       var ax = Math.sin(spin) * 0.08;
-      ctx.beginPath(); ctx.moveTo(ax - 0.07, -0.58); ctx.lineTo(ax + 0.07, -0.58); ctx.lineTo(ax + 0.1, -0.33); ctx.lineTo(ax - 0.1, -0.33); ctx.closePath();
-      ctx.fillStyle = C([0.97, 0.96, 0.92]); ctx.fill();
+      if (!bk) {
+        ctx.beginPath(); ctx.moveTo(ax - 0.07, -0.58); ctx.lineTo(ax + 0.07, -0.58); ctx.lineTo(ax + 0.1, -0.33); ctx.lineTo(ax - 0.1, -0.33); ctx.closePath();
+        ctx.fillStyle = C([0.97, 0.96, 0.92]); ctx.fill();
+      }
       torso(ctx, -0.58, -0.75, 0.2, 0.2, [0.15, 0.12, 0.12]);
       ctx.fillStyle = C([0.97, 0.96, 0.92]); ctx.beginPath(); ctx.ellipse(0, -0.74, 0.11, 0.04, 0, 0, TAU); ctx.fill();
       var arm = -2.5 + Math.sin(p.t * 3) * 0.15;
@@ -353,6 +366,7 @@
       ctx.fillStyle = C([0.95, 0.78, 0.35]);
       ctx.beginPath(); ctx.ellipse(bx - 0.11, -0.76, 0.03, 0.08, 0.2, 0, TAU); ctx.fill();
       ctx.beginPath(); ctx.ellipse(bx + 0.11, -0.76, 0.03, 0.08, -0.2, 0, TAU); ctx.fill();
+      if (p.hatOff || p.cap) return;
       ctx.fillStyle = C([0.95, 0.3, 0.4]); ctx.beginPath(); ctx.arc(bx - 0.06, -0.96, 0.03, 0, TAU); ctx.fill();
       ctx.fillStyle = C([1, 0.9, 0.3]); ctx.beginPath(); ctx.arc(bx + 0.0, -0.975, 0.03, 0, TAU); ctx.fill();
       ctx.fillStyle = C([0.4, 0.6, 0.95]); ctx.beginPath(); ctx.arc(bx + 0.06, -0.96, 0.03, 0, TAU); ctx.fill();
@@ -361,7 +375,7 @@
       legs(ctx, [0.2, 0.18, 0.16], [0.1, 0.08, 0.07], Math.sin(p.ph * PI));
       torso(ctx, -0.38, -0.74, 0.3, 0.27, [0.12, 0.42, 0.26]);
       ctx.fillStyle = C([0.95, 0.85, 0.45]); ctx.fillRect(-0.14, -0.47, 0.28, 0.035);
-      buttons(ctx, -0.04, -0.68, 3, 0.07); buttons(ctx, 0.04, -0.68, 3, 0.07);
+      if (Math.cos(p.psi) >= -0.2) { buttons(ctx, -0.04, -0.68, 3, 0.07); buttons(ctx, 0.04, -0.68, 3, 0.07); }
       /* 旗ざお */
       ctx.fillStyle = C([0.6, 0.42, 0.22]); ctx.fillRect(0.17, -1.45, 0.025, 1.12);
       ctx.beginPath(); ctx.arc(0.182, -1.46, 0.025, 0, TAU); ctx.fillStyle = C([1, 0.82, 0.35]); ctx.fill();
@@ -378,6 +392,7 @@
       limb(ctx, -0.15, -0.7, 0.3, 0.07, 0.15, [0.12, 0.42, 0.26], SKIN);
       limb(ctx, 0.15, -0.7, 0.2, 0.07, -0.6, [0.12, 0.42, 0.26], SKIN);
       head(ctx, -0.86, 0.11, p.psi, [0.4, 0.25, 0.12]);
+      if (p.hatOff || p.cap) return;
       /* 羽根つき帽子 */
       ctx.beginPath(); ctx.ellipse(0, -0.94, 0.16, 0.035, 0, 0, TAU); ctx.fillStyle = C([0.12, 0.3, 0.2]); ctx.fill();
       ctx.beginPath(); ctx.ellipse(0, -0.99, 0.09, 0.07, 0, PI, TAU); ctx.fill();
@@ -400,6 +415,7 @@
       for (var f = 0; f < 4; f++) { ctx.beginPath(); ctx.arc(-0.29 + f * 0.05, -0.62 - (f & 1) * 0.02, 0.025, 0, TAU); ctx.fillStyle = C(fc[f]); ctx.fill(); }
       limb(ctx, 0.1, -0.72, 0.22, 0.06, -2.6 + wave, [0.98, 0.82, 0.25], SKIN);
       head(ctx, -0.86, 0.105, p.psi, [0.45, 0.25, 0.12]);
+      if (p.hatOff || p.cap) return;
       /* ずきん */
       ctx.beginPath(); ctx.arc(0, -0.87, 0.125, PI * 0.95, PI * 2.05); ctx.lineTo(0.1, -0.8); ctx.quadraticCurveTo(0, -0.97, -0.1, -0.8); ctx.closePath();
       ctx.fillStyle = C([0.2, 0.45, 0.8]); ctx.fill();
@@ -429,7 +445,7 @@
       legs(ctx, [0.95, 0.93, 0.88], [0.1, 0.08, 0.07], 0);
       torso(ctx, -0.38, -0.74, 0.3, 0.27, col);
       ctx.fillStyle = C([0.95, 0.85, 0.45]); ctx.fillRect(-0.14, -0.47, 0.28, 0.035);
-      buttons(ctx, 0, -0.68, 3, 0.07);
+      if (Math.cos(p.psi) >= -0.2) buttons(ctx, 0, -0.68, 3, 0.07);
       ctx.fillStyle = C([0.95, 0.85, 0.45]); ctx.fillRect(-0.15, -0.74, 0.07, 0.03); ctx.fillRect(0.08, -0.74, 0.07, 0.03);
       var r = p.raise, side = p.side || 1;
       /* ラッパを持つ腕（下 → 口もとへ） */
@@ -438,10 +454,12 @@
       limb(ctx, -side * 0.15, -0.7, 0.24, 0.07, -side * 0.2, col, SKIN);
       head(ctx, -0.86, 0.11, p.psi, [0.3, 0.2, 0.12]);
       /* 帽子 */
-      ctx.fillStyle = hgr(ctx, -0.12, 0.12, col, 1.3, 1, 0.7);
-      ctx.beginPath(); ctx.moveTo(-0.11, -0.93); ctx.lineTo(-0.08, -1.08); ctx.lineTo(0.08, -1.08); ctx.lineTo(0.11, -0.93); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = C([0.1, 0.08, 0.08]); ctx.fillRect(-0.125, -0.95, 0.25, 0.03);
-      ctx.beginPath(); ctx.arc(0, -1.1, 0.03, 0, TAU); ctx.fillStyle = C([1, 0.85, 0.35]); ctx.fill();
+      if (!p.hatOff && !p.cap) {
+        ctx.fillStyle = hgr(ctx, -0.12, 0.12, col, 1.3, 1, 0.7);
+        ctx.beginPath(); ctx.moveTo(-0.11, -0.93); ctx.lineTo(-0.08, -1.08); ctx.lineTo(0.08, -1.08); ctx.lineTo(0.11, -0.93); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = C([0.1, 0.08, 0.08]); ctx.fillRect(-0.125, -0.95, 0.25, 0.03);
+        ctx.beginPath(); ctx.arc(0, -1.1, 0.03, 0, TAU); ctx.fillStyle = C([1, 0.85, 0.35]); ctx.fill();
+      }
       /* ラッパ（口から斜め上へ）と旗 */
       var ang = -side * (0.15 + 0.45 * (1 - r)) - side * 0.1 * r, L0 = 0.5;
       ctx.save(); ctx.translate(side * 0.04, -0.83); ctx.rotate(ang + (side > 0 ? -PI / 2 : PI / 2) * r);
@@ -461,17 +479,87 @@
 
   /* 人形を1体描く：舞台の床の上、手前 z、向き psi */
   F.drawDoll = function (ctx, type, x, z, psi, pose, hgtK) {
-    var floor = G.stage.floor + 0.08;
-    P3(x, floor, z);
+    var floor = G.stage.floor + 0.08, up = pose.up || 0;
+    P3(x, floor + up, z);
     var s = po.s * (hgtK || 1.0);
     ctx.save(); ctx.translate(po.x, po.y); ctx.scale(s, s);
-    base(ctx);
+    if (pose.rot) ctx.rotate(pose.rot);
+    if (up < 0.05) base(ctx);
+    else {
+      /* 宙に浮いている：台の下にやわらかい光 */
+      ctx.beginPath(); ctx.ellipse(0, 0.02, 0.22, 0.05, 0, 0, TAU); ctx.fillStyle = CA([1, 0.9, 0.6], 0.35); ctx.fill();
+      base(ctx);
+    }
     var q = Math.max(0.5, Math.abs(Math.cos(psi)));
+    ctx.save();
     if (type !== 'dog') ctx.scale(q, 1);
     pose.psi = psi;
     DOLLS[type](ctx, pose);
     ctx.restore();
+    var back = Math.cos(psi) < -0.2 && type !== 'dog';
+    /* 後ろ向き：背中のねじ（くるくる回る） */
+    if (back) {
+      ctx.save(); ctx.translate(0, -0.56); ctx.rotate(pose.t * 4);
+      ctx.fillStyle = C([1, 0.82, 0.38]);
+      ctx.beginPath(); ctx.ellipse(-0.075, 0, 0.065, 0.045, 0, 0, TAU); ctx.ellipse(0.075, 0, 0.065, 0.045, 0, 0, TAU); ctx.fill();
+      ctx.fillRect(-0.03, -0.018, 0.06, 0.036);
+      ctx.beginPath(); ctx.arc(0, 0, 0.022, 0, TAU); ctx.fillStyle = C([0.55, 0.4, 0.15]); ctx.fill();
+      ctx.restore();
+    }
+    var hy = type === 'dog' ? -0.36 : -0.86, hx = type === 'dog' ? 0.24 * (Math.sin(psi) > 0 ? -1 : 1) * (0.5 + 0.5 * (1 - Math.max(0.35, Math.abs(Math.cos(psi))))) : 0;
+    /* ナイトキャップ（夜） */
+    if (pose.cap && type !== 'dog') nightcap(ctx, hx, hy, pose.t);
+    /* 汗（慌てている） */
+    if (pose.sweat) {
+      var sw = (pose.t * 3) % 1;
+      ctx.fillStyle = 'rgba(150,205,255,' + (0.9 * (1 - sw)).toFixed(3) + ')';
+      for (var k = -1; k <= 1; k += 2) {
+        ctx.save(); ctx.translate(hx + k * 0.17, hy - 0.08 + sw * 0.08);
+        ctx.beginPath(); ctx.moveTo(0, -0.05); ctx.quadraticCurveTo(0.03, 0, 0, 0.025); ctx.quadraticCurveTo(-0.03, 0, 0, -0.05); ctx.fill();
+        ctx.restore();
+      }
+    }
+    /* 星を持つ（星空のからくり） */
+    if (pose.star) {
+      ctx.strokeStyle = C([0.9, 0.75, 0.4]); ctx.lineWidth = 0.02;
+      ctx.beginPath(); ctx.moveTo(0.16, -0.68); ctx.lineTo(0.05, -1.22); ctx.stroke();
+      ctx.save(); ctx.translate(0.04, -1.3);
+      ctx.globalCompositeOperation = 'lighter';
+      var tw = 0.8 + 0.2 * Math.sin(pose.t * 5 + x * 3);
+      var sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.42);
+      sg.addColorStop(0, 'rgba(255,240,170,' + (0.6 * tw).toFixed(3) + ')'); sg.addColorStop(1, 'rgba(255,220,140,0)');
+      ctx.fillStyle = sg; ctx.fillRect(-0.42, -0.42, 0.84, 0.84);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.rotate(Math.sin(pose.t * 2 + x) * 0.3);
+      ctx.beginPath();
+      for (var j = 0; j < 10; j++) { var rr = j & 1 ? 0.06 : 0.14, an = j / 10 * TAU - PI / 2; ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+      ctx.closePath(); ctx.fillStyle = 'rgb(255,236,140)'; ctx.fill();
+      ctx.restore();
+    }
+    /* ランタン（夜のからくり） */
+    if (pose.lantern) {
+      var lx = -0.24, ly = -0.42 + Math.sin(pose.t * 3 + x) * 0.01;
+      ctx.strokeStyle = C([0.2, 0.15, 0.1]); ctx.lineWidth = 0.015;
+      ctx.beginPath(); ctx.moveTo(-0.14, -0.55); ctx.lineTo(lx, ly - 0.12); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter';
+      var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, 0.32);
+      lg.addColorStop(0, 'rgba(255,200,110,0.55)'); lg.addColorStop(1, 'rgba(255,170,80,0)');
+      ctx.fillStyle = lg; ctx.fillRect(lx - 0.32, ly - 0.32, 0.64, 0.64);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgb(255,214,130)'; ctx.fillRect(lx - 0.045, ly - 0.07, 0.09, 0.12);
+      ctx.fillStyle = C([0.2, 0.15, 0.1]); ctx.fillRect(lx - 0.055, ly - 0.09, 0.11, 0.025); ctx.fillRect(lx - 0.055, ly + 0.05, 0.11, 0.02);
+    }
+    ctx.restore();
   };
+  function nightcap(ctx, x, y, t) {
+    var sw = Math.sin(t * 2) * 0.04;
+    ctx.beginPath(); ctx.moveTo(x - 0.12, y - 0.04); ctx.quadraticCurveTo(x - 0.06, y - 0.26, x + 0.12 + sw, y - 0.3);
+    ctx.quadraticCurveTo(x + 0.2 + sw, y - 0.18, x + 0.24 + sw, y - 0.1);
+    ctx.quadraticCurveTo(x + 0.1, y - 0.16, x + 0.12, y - 0.04); ctx.closePath();
+    ctx.fillStyle = C([0.55, 0.7, 0.95]); ctx.fill();
+    ctx.fillStyle = C([0.97, 0.97, 1]); ctx.fillRect(x - 0.125, y - 0.07, 0.25, 0.045);
+    ctx.beginPath(); ctx.arc(x + 0.24 + sw, y - 0.09, 0.04, 0, TAU); ctx.fill();
+  }
 
   /* ================= バルコニー（人形の前に描く） ================= */
   F.drawBalcony = function (ctx, lamps) {
