@@ -30,7 +30,7 @@
     if (!tr) return W;
     var side = tr.x + 1.69, rr = Math.max(0, x - side), v = tr.v / 79;
     if (v < 0.05) return W;
-    var zN = tr.z, zT = tr.z + SK.train.LEN;
+    var zN = tr.z, zT = tr.z + (tr.len || SK.train.LEN);
     var fall = Math.exp(-rr / 4.6);
     /* 鼻の前：押しのける風 */
     var dn = (z - zN) / 7;
@@ -87,7 +87,7 @@
     }
     /* 砂ぼこり：通過中、線路のあたりから */
     if (tr && tr.v > 40) {
-      var zN = tr.z, zT = tr.z + SK.train.LEN;
+      var zN = tr.z, zT = tr.z + (tr.len || SK.train.LEN);
       if (zN < cam.z + 30 && zT > cam.z - 20) {
         var n = Math.min(3, Math.round(dt * 90));
         for (i = 0; i < n; i++) {
@@ -170,5 +170,86 @@
       ctx.strokeStyle = 'rgba(255,255,255,' + (0.6 * a * (1 - u)).toFixed(3) + ')'; ctx.lineWidth = 3;
       ctx.stroke();
     }
+  };
+  /* ---------- 世界の中の小さな粒：パンタの火花・シャボン玉・あわ ---------- */
+  F.p3 = [];
+  F.emit3 = function (k, x, y, z, n, o) {
+    o = o || {};
+    for (var i = 0; i < n; i++) {
+      if (F.p3.length > 260) F.p3.shift();
+      var q = { k: k, x: x, y: y, z: z, vx: (r() - 0.5) * (o.sp || 1), vy: (o.vy || 0) + (r() - 0.3) * (o.sp || 1), vz: (r() - 0.5) * (o.sp || 1) + (o.vz || 0), life: 0, max: (o.max || 1) * (0.6 + r() * 0.8), s: (o.s || 0.1) * (0.6 + r() * 0.8), hue: r() * 360 };
+      F.p3.push(q);
+    }
+  };
+  F.update3 = function (dt) {
+    for (var i = F.p3.length - 1; i >= 0; i--) {
+      var q = F.p3[i]; q.life += dt;
+      if (q.k === 'spark') { q.vy -= 4 * dt; }
+      else { q.vy += (0.35 - q.vy) * dt * 0.8; q.vx += (r() - 0.5) * 0.6 * dt; q.vz *= Math.exp(-dt * 0.8); }
+      q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+      if (q.life > q.max) F.p3.splice(i, 1);
+    }
+  };
+  F.draw3 = function (ctx) {
+    var list = F.p3;
+    for (var i = 0; i < list.length; i++) {
+      var q = list[i], p = cam.proj(q.x, q.y, q.z); if (!p) continue;
+      var k = q.life / q.max, a = Math.min(1, (1 - k) * 2) * Math.min(1, q.life * 6);
+      var R = q.s * p.s;
+      if (q.k === 'spark') {
+        R = Math.max(2.5, Math.min(14, R)); F.sparkle(ctx, p.x, p.y, R * (1 - k * 0.5), 'rgba(190,220,255,' + a.toFixed(3) + ')');
+      } else {
+        if (R < 1) continue; R = Math.min(R, 90);
+        ctx.strokeStyle = 'hsla(' + ((q.hue + q.life * 50) % 360).toFixed(0) + ',80%,72%,' + (0.75 * a).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1, R * 0.08); ctx.fillStyle = 'rgba(255,255,255,' + (0.14 * a).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, U.TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.7 * a).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(p.x - R * 0.35, p.y - R * 0.35, R * 0.2, 0, U.TAU); ctx.fill();
+      }
+    }
+  };
+  F.sparkle = function (ctx, x, y, R, c) {
+    ctx.fillStyle = c; ctx.beginPath();
+    ctx.moveTo(x, y - R); ctx.quadraticCurveTo(x, y, x + R, y); ctx.quadraticCurveTo(x, y, x, y + R); ctx.quadraticCurveTo(x, y, x - R, y); ctx.quadraticCurveTo(x, y, x, y - R); ctx.fill();
+  };
+
+  /* ---------- 画面の粒：キラキラ・花火・流れ星（夜の終わり方） ---------- */
+  F.p2 = [];
+  F.burst2 = function (x, y, n, hue, sp) {
+    for (var i = 0; i < n; i++) {
+      var a = i / n * U.TAU + r() * 0.2, v = (sp || 160) * (0.6 + r() * 0.5);
+      F.p2.push({ k: 'fw', x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 1.4 + r() * 0.6, hue: hue === undefined ? r() * 360 : hue + r() * 40 });
+    }
+    if (F.p2.length > 500) F.p2.splice(0, F.p2.length - 500);
+  };
+  F.stars2 = function (x, y, n, rad) {
+    for (var i = 0; i < n; i++) F.p2.push({ k: 'st', x: x + (r() - 0.5) * rad, y: y + (r() - 0.5) * rad, vx: 0, vy: -10 - r() * 20, life: 0, max: 0.8 + r() * 1.2, s: 6 + r() * 12 });
+  };
+  F.meteor = function (x, y) { F.p2.push({ k: 'mt', x: x, y: y, vx: -380 - r() * 200, vy: 140 + r() * 80, life: 0, max: 1.2 }); };
+  F.update2 = function (dt) {
+    for (var i = F.p2.length - 1; i >= 0; i--) {
+      var q = F.p2[i]; q.life += dt;
+      if (q.k === 'fw') { q.vx *= Math.exp(-dt * 1.6); q.vy = q.vy * Math.exp(-dt * 1.6) + 30 * dt; }
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      if (q.life > q.max) F.p2.splice(i, 1);
+    }
+  };
+  F.draw2 = function (ctx) {
+    if (!F.p2.length) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < F.p2.length; i++) {
+      var q = F.p2[i], k = q.life / q.max, a = 1 - k;
+      if (q.k === 'fw') {
+        var col = 'hsla(' + q.hue.toFixed(0) + ',95%,70%,' + (a * 0.9).toFixed(3) + ')';
+        ctx.strokeStyle = col; ctx.lineWidth = 3.2 * (1 - 0.5 * k) + 1; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.07, q.y - q.vy * 0.07); ctx.stroke();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(q.x, q.y, 4.2 * (1 - 0.5 * k) + 1, 0, U.TAU); ctx.fill();
+      } else if (q.k === 'st') {
+        F.sparkle(ctx, q.x, q.y, q.s * Math.sin(Math.PI * k), 'rgba(255,250,210,' + (0.9 * Math.sin(Math.PI * k)).toFixed(3) + ')');
+      } else {
+        ctx.strokeStyle = 'rgba(255,250,230,' + (a * 0.8).toFixed(3) + ')'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.12, q.y - q.vy * 0.12); ctx.stroke();
+      }
+    }
+    ctx.restore();
   };
 })(window);
