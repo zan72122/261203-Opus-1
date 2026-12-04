@@ -19,13 +19,33 @@
     P.warn = 0;                  /* 起動前の注意（黄色い灯） */
     P.run = 0;                   /* 回っている（緑の灯） */
     P.knife = 0;
+    P.flipA = 0; P.spliceA = 0; P.tug = 0; P.red = 0; P.orange = 0; P.heat = 0; P.lift = 0;
   };
   P.update = function (dt, t) {
     var v = W.v;
-    P.rollAng += v * dt / P.rollR;
-    /* 紙を送るほどロールが細くなる（見てわかるように少し大げさ） */
-    P.rollR = Math.sqrt(Math.max(0.09, LY.roll.R0 * LY.roll.R0 - W.feed * 0.00062 / Math.PI));
-    P.dancer = U.approach(P.dancer, 0.035 * Math.sin(t * 0.9) * U.sat(v) + 0.05 * U.sat(P.accel || 0), 3, dt);
+    var G = RP.game, fl = W.flip ? 1 : -1;
+    P.rollAng += -fl * v * dt / P.rollR;
+    /* 紙を送るほどロールが細くなる（1本で1日ぶん） */
+    var c2 = 0.13 * 0.13, left = G.rollLeft === undefined ? 1 : G.rollLeft;
+    P.rollR = Math.sqrt(c2 + (LY.roll.R0 * LY.roll.R0 - c2) * left);
+    /* ロールを裏返す：持ち上げて、くるっと回して、もどす */
+    P.lift = 0;
+    if (P.flipA > 0) {
+      P.flipA += dt / 1.1;
+      P.lift = Math.sin(Math.PI * Math.min(1, P.flipA)) * 0.22;
+      P.rollAng += dt * 14 * Math.sin(Math.PI * Math.min(1, P.flipA));
+      if (P.flipA >= 0.5 && !P.flipDone) { P.flipDone = 1; G.flipNow(); }
+      if (P.flipA >= 1) { P.flipA = 0; P.flipDone = 0; }
+    }
+    /* 新しいロールにつなぐ：古いロールが下がって、新しいロールが上がる */
+    if (P.spliceA > 0) {
+      P.spliceA += dt / 1.6;
+      if (P.spliceA >= 0.5 && !P.spliceDone) { P.spliceDone = 1; G.newRoll(); }
+      P.lift = -Math.sin(Math.PI * Math.min(1, P.spliceA)) * 0.12;
+      if (P.spliceA >= 1) { P.spliceA = 0; P.spliceDone = 0; }
+    }
+    P.tug = Math.max(0, P.tug - dt * 2);
+    P.dancer = U.approach(P.dancer, 0.035 * Math.sin(t * 0.9) * U.sat(v) + 0.05 * U.sat(P.accel || 0) + 0.12 * Math.sin(P.tug * 12) * P.tug, 3, dt);
   };
   P.dancerY = function () { return LY.dancer.y + P.dancer; };
 
@@ -105,12 +125,20 @@
     var p0 = pt(cx, cy, R * 0.98, a), p1 = pt(cx, cy, R * 0.55, a + 0.08);
     ctx.strokeStyle = 'rgba(210,90,60,0.55)'; ctx.lineWidth = Math.max(1, R * 0.03);
     ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+    /* 向きのシール（ふつう＝水色の丸、裏返し＝だいだいの三角） */
+    var sp = pt(cx, cy, R * 0.42, a + 2.2), sr = Math.max(2, R * 0.12);
+    ctx.fillStyle = st.flip ? '#ff8a2a' : '#3fb0e8';
+    ctx.beginPath();
+    if (st.flip) { ctx.moveTo(sp[0], sp[1] - sr * 1.2); ctx.lineTo(sp[0] + sr * 1.1, sp[1] + sr * 0.8); ctx.lineTo(sp[0] - sr * 1.1, sp[1] + sr * 0.8); ctx.closePath(); }
+    else ctx.arc(sp[0], sp[1], sr, 0, U.TAU);
+    ctx.fill();
     /* 紙管 */
     ctx.fillStyle = U.lit([0.62, 0.47, 0.3], 1, L); ctx.beginPath(); ctx.arc(cx, cy, core, 0, U.TAU); ctx.fill();
     ctx.fillStyle = U.lit([0.45, 0.33, 0.2], 1, L); ctx.beginPath(); ctx.arc(cx, cy, core * 0.78, 0, U.TAU); ctx.fill();
   }
   function drawReel(ctx) {
-    var L = RP.light.c, r = LY.roll, R = P.rollR, t = RP.game.t;
+    var L = RP.light.c, r0 = LY.roll, R = P.rollR, t = RP.game.t;
+    var r = { x: r0.x, y: r0.y + P.lift, core: r0.core };
     var colStand = [0.33, 0.45, 0.62];
     /* 奥のスタンド */
     D.box(ctx, r.x - 0.12, r.x + 0.12, 0, r.y, 0.6, 0.72, colStand, { ks: 0.6 });
@@ -118,7 +146,7 @@
     /* ロール */
     D.cyl(ctx, r.x, r.y, R, -0.5, 0.5, { body: [0.95, 0.94, 0.91], shine: 0.15, noCap: true });
     var k = cam.k(-0.5), cx = cam.sx(r.x, -0.5), cy = cam.sy(r.y, -0.5);
-    rollFace(ctx, cx, cy, R * k, -P.rollAng, { k: k });
+    rollFace(ctx, cx, cy, R * k, -P.rollAng, { k: k, flip: W.flip });
     /* 紙が出ていく所からインフィードまで */
     W.drawRange(ctx, 0, W.lAtX(LY.units[0].x0 + 0.02));
     /* アイドラー・ダンサー（細いローラー） */
@@ -171,7 +199,7 @@
   P.TRAIN = TRAIN;
 
   function drawUnit(ctx, u) {
-    var U0 = LY.units[u], x0 = U0.x0, x1 = U0.x1, xc = U0.xc, L = RP.light.c, inkC = A.INK[u];
+    var U0 = LY.units[u], x0 = U0.x0, x1 = U0.x1, xc = U0.xc, L = RP.light.c, inkC = RP.ink.color(u) || [0.45, 0.46, 0.48], plateC = A.INK[u];
     var zF = -UZ, zi0 = -0.74, zi1 = 0.74;
     var wx0 = x0 + 0.13, wx1 = x1 - 0.13, wy0 = 0.86, wy1 = 2.18;
     var feed = W.feed, iu = P.inkUp[u];
@@ -229,19 +257,31 @@
       var fx0 = xc - 0.02, fx1 = xc + 0.3;
       ctx.fillStyle = U.lit(FRAME, 0.8, L);
       ctx.beginPath(); D.flat(ctx, fx0 - 0.03, fx1 + 0.03, UH + 0.001, -0.66, 0.66); ctx.fill();
-      /* インキ（どろっとした面）：回るにつれて少しずつ波打つ */
-      var ink = U.mix3([0.36, 0.37, 0.38], inkC, 0.25 + 0.75 * U.sat(iu * 3));
-      ctx.fillStyle = U.lit(ink, 1.0, L);
-      ctx.beginPath(); D.flat(ctx, fx0 + 0.02, fx1 - 0.02, UH, -0.6, 0.6); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      var ph = (W.feed * 0.05) % 0.24;
-      ctx.beginPath();
-      for (var s = -0.6 + ph; s < 0.58; s += 0.24) { D.mv(ctx, fx0 + 0.05, UH, s); D.ln(ctx, fx1 - 0.08, UH, s + 0.05); D.ln(ctx, fx1 - 0.08, UH, s + 0.08); D.ln(ctx, fx0 + 0.05, UH, s + 0.03); ctx.closePath(); }
-      ctx.fill();
+      /* インキ壺の中：空なら暗い底、入っていればインキ（量で明るさが変わり、多いとふちまで） */
+      var fc = RP.ink.fountainColor(u), io = RP.ink.units[u];
+      if (!fc) {
+        ctx.fillStyle = U.lit([0.2, 0.21, 0.22], 1.0, L);
+        ctx.beginPath(); D.flat(ctx, fx0 + 0.02, fx1 - 0.02, UH, -0.6, 0.6); ctx.fill();
+        ctx.fillStyle = U.lit([0.3, 0.31, 0.33], 1.0, L);
+        ctx.beginPath(); D.flat(ctx, fx0 + 0.04, fx1 - 0.04, UH, -0.56, -0.5); ctx.fill();
+      } else {
+        var lv = U.sat(io.amt / 1.5);
+        ctx.fillStyle = U.lit(U.mix3([0.25, 0.26, 0.27], fc, 0.55 + 0.45 * lv), 1.0, L);
+        ctx.beginPath(); D.flat(ctx, fx0 + 0.02 - 0.02 * lv, fx1 - 0.02 + 0.02 * lv, UH, -0.6, 0.6); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        var ph = (W.feed * 0.05) % 0.24;
+        ctx.beginPath();
+        for (var s = -0.6 + ph; s < 0.58; s += 0.24) { D.mv(ctx, fx0 + 0.05, UH, s); D.ln(ctx, fx1 - 0.08, UH, s + 0.05); D.ln(ctx, fx1 - 0.08, UH, s + 0.08); D.ln(ctx, fx0 + 0.05, UH, s + 0.03); ctx.closePath(); }
+        ctx.fill();
+      }
       /* 開けたふた（後ろへ倒れている） */
       ctx.fillStyle = U.lit(IVORY, 0.92, L);
-      ctx.beginPath(); D.mv(ctx, fx1 + 0.03, UH, -0.66); D.ln(ctx, fx1 + 0.03, UH, 0.66); D.ln(ctx, fx1 + 0.33, UH + 0.22, 0.66); D.ln(ctx, fx1 + 0.33, UH + 0.22, -0.66); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = U.lit(inkC, 1, L);
+      var lidA = 0.22 + 0.16 * Math.sin(RP.ink.units[u].lid * 10) * RP.ink.units[u].lid;
+      ctx.beginPath(); D.mv(ctx, fx1 + 0.03, UH, -0.66); D.ln(ctx, fx1 + 0.03, UH, 0.66); D.ln(ctx, fx1 + 0.33, UH + lidA, 0.66); D.ln(ctx, fx1 + 0.33, UH + lidA, -0.66); ctx.closePath(); ctx.fill();
+      /* インキを足すポンプの口 */
+      ctx.strokeStyle = U.lit([0.35, 0.37, 0.4], 1, L); ctx.lineWidth = Math.max(1.5, 0.04 * cam.k(0)); ctx.lineCap = 'round';
+      ctx.beginPath(); D.mv(ctx, xc + 0.14, UH + 0.42, 0.6); D.ln(ctx, xc + 0.14, UH + 0.42, 0); D.ln(ctx, xc + 0.14, UH + 0.34, 0); ctx.stroke(); ctx.lineCap = 'butt';
+      ctx.fillStyle = U.lit(plateC, 1, L);
       ctx.beginPath(); D.flat(ctx, x0 + 0.06, x0 + 0.22, UH + 0.002, -0.7, -0.6); ctx.fill();
     }
     /* --- 前の面（窓の穴をあける） --- */
@@ -257,7 +297,7 @@
     ctx.beginPath(); D.mv(ctx, wx0 + 0.15, wy1, zF); D.ln(ctx, wx0 + 0.42, wy1, zF); D.ln(ctx, wx0 + 0.12, wy0, zF); D.ln(ctx, wx0, wy0, zF); D.ln(ctx, wx0, wy0 + 0.3, zF); ctx.closePath(); ctx.fill();
     /* 下の台・色の帯・ボタン */
     ctx.fillStyle = U.lit(FRAME, 0.85, L); ctx.beginPath(); D.rectZ(ctx, x0, 0, x1, 0.16, zF); ctx.fill();
-    ctx.fillStyle = U.lit(inkC, 1, L); ctx.beginPath(); D.rectZ(ctx, x0, 2.27, x1, 2.36, zF); ctx.fill();
+    ctx.fillStyle = U.lit(plateC, 1, L); ctx.beginPath(); D.rectZ(ctx, x0, 2.27, x1, 2.36, zF); ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,0.12)';
     ctx.beginPath(); for (i = 0; i < 5; i++) D.rectZ(ctx, x0 + 0.2 + i * 0.2, 0.25, x0 + 0.32 + i * 0.2, 0.42, zF); ctx.fill();
     /* 下の扉のつなぎ目と取っ手 */
@@ -271,7 +311,9 @@
     ctx.beginPath(); ctx.arc(cam.sx(x1 - 0.07, zF - 0.02), cam.sy(0.9, zF - 0.02), 0.022 * bk, 0, U.TAU); ctx.fill();
     ctx.fillStyle = '#c8392e'; ctx.beginPath(); ctx.arc(cam.sx(x1 - 0.07, zF - 0.02), cam.sy(0.76, zF - 0.02), 0.026 * bk, 0, U.TAU); ctx.fill();
     /* 信号灯（赤・黄・緑） */
-    drawTower(ctx, x1 - 0.12, UH, -0.66);
+    drawTower(ctx, x1 - 0.12, UH, -0.66, u);
+    /* 前面の目もり・インキのしみ */
+    RP.ink.drawUnitFront(ctx, u);
   }
   /* ローラーの色：インキがどれだけ回ったか（上のローラーから先に色がつく） */
   var STY = {};
@@ -292,12 +334,18 @@
     return st;
   }
   /* 信号灯 */
-  function drawTower(ctx, x, y, z) {
+  function drawTower(ctx, x, y, z, idx) {
     var L = RP.light.c, k = cam.k(z), sx = cam.sx(x, z);
     var w = 0.05 * k;
     ctx.fillStyle = U.lit([0.3, 0.31, 0.33], 1, L);
     ctx.fillRect(sx - w * 0.25, cam.sy(y + 0.2, z), w * 0.5, cam.sy(y, z) - cam.sy(y + 0.2, z));
-    var cols = [[0.25, 0.85, 0.35, P.run], [1.0, 0.78, 0.15, P.warn], [0.9, 0.2, 0.15, 0]];
+    var gl = P.run, yl = Math.max(P.warn, idx === 9 ? P.orange : 0), rl = P.red;
+    if (RP.game.ending === 'funny' && RP.game.phase === 'end') {
+      /* へんてこな日の夕方：灯りが順番にくるくる */
+      var ph = Math.floor(RP.game.t * 5 + (idx || 0)) % 3;
+      gl = ph === 0 ? 1 : 0; yl = ph === 1 ? 1 : 0; rl = ph === 2 ? 1 : 0;
+    }
+    var cols = [[0.25, 0.85, 0.35, gl], [1.0, 0.78, 0.15, yl], [0.9, 0.2, 0.15, rl]];
     for (var i = 0; i < 3; i++) {
       var c = cols[i], on = c[3], yy = y + 0.2 + i * 0.075, sy0 = cam.sy(yy + 0.07, z), sy1 = cam.sy(yy, z);
       var col = [c[0], c[1], c[2]];
@@ -333,23 +381,23 @@
     D.mv(ctx, d.x0 + 0.05, 1.3, zF); D.ln(ctx, d.x1 - 0.05, 1.3, zF);
     ctx.stroke();
     /* 丸い窓（中が温かく光る） */
-    var heat = P.heat || 0, k = cam.k(zF);
+    var hraw = P.heat || 0, heat = Math.min(1, hraw), hot = U.sat((hraw - 1.3) / 0.9), k = cam.k(zF), flare = RP.trb.flare || 0;
     for (i = 0; i < 2; i++) {
       var wx = d.x0 + 1.0 + i * 1.9, wy = 0.95, sx = cam.sx(wx, zF), sy = cam.sy(wy, zF), r = 0.16 * k;
       ctx.fillStyle = U.lit(FRAME, 1, L); ctx.beginPath(); ctx.arc(sx, sy, r * 1.25, 0, U.TAU); ctx.fill();
       var gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
-      gr.addColorStop(0, U.css(U.mix3([0.35, 0.3, 0.28], [1, 0.72, 0.32], heat)));
-      gr.addColorStop(1, U.css(U.mix3([0.2, 0.18, 0.18], [0.75, 0.32, 0.12], heat)));
+      gr.addColorStop(0, U.css(U.mix3(U.mix3([0.35, 0.3, 0.28], [1, 0.72, 0.32], heat), [1, 0.45, 0.25], hot)));
+      gr.addColorStop(1, U.css(U.mix3(U.mix3([0.2, 0.18, 0.18], [0.75, 0.32, 0.12], heat), [0.9, 0.2, 0.1], hot)));
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(sx, sy, r, 0, U.TAU); ctx.fill();
       if (heat > 0.05) {
-        ctx.fillStyle = 'rgba(255,200,120,' + (0.14 * heat * (0.8 + 0.2 * Math.sin(t * 3 + i))).toFixed(3) + ')';
-        ctx.beginPath(); ctx.arc(sx, sy, r * 2.2, 0, U.TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(255,' + Math.round(200 - 80 * hot) + ',120,' + ((0.14 * heat + 0.2 * hot + 0.2 * flare) * (0.8 + 0.2 * Math.sin(t * (3 + 5 * hot) + i))).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(sx, sy, r * (2.2 + 0.8 * hot), 0, U.TAU); ctx.fill();
       }
       ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.arc(sx - r * 0.3, sy - r * 0.3, r * 0.25, 0, U.TAU); ctx.fill();
     }
     /* 温度計の小さな窓（色の帯で） */
     ctx.fillStyle = U.lit([0.3, 0.32, 0.34], 1, L); ctx.beginPath(); D.rectZ(ctx, d.x1 - 0.7, 1.45, d.x1 - 0.25, 1.85, zF - 0.01); ctx.fill();
-    ctx.fillStyle = U.css(U.mix3([0.2, 0.45, 0.6], [0.95, 0.55, 0.15], heat)); ctx.beginPath(); D.rectZ(ctx, d.x1 - 0.64, 1.52, d.x1 - 0.64 + 0.33 * (0.2 + 0.8 * heat), 1.6, zF - 0.02); ctx.fill();
+    ctx.fillStyle = U.css(U.mix3(U.mix3([0.2, 0.45, 0.6], [0.95, 0.55, 0.15], heat), [0.95, 0.2, 0.15], hot)); ctx.beginPath(); D.rectZ(ctx, d.x1 - 0.64, 1.52, d.x1 - 0.64 + 0.33 * U.sat(0.15 + 0.38 * hraw), 1.6, zF - 0.02); ctx.fill();
     ctx.fillStyle = P.run > 0.5 ? '#ffb347' : '#6a5a40'; ctx.beginPath(); ctx.arc(cam.sx(d.x1 - 0.36, zF - 0.02), cam.sy(1.74, zF - 0.02), 0.03 * k, 0, U.TAU); ctx.fill();
     /* 排気のダクト（天井へ） */
     duct(ctx, (d.x0 + d.x1) / 2 + 0.4, d.y1, 0.35, 0.2);
@@ -432,17 +480,18 @@
     var a = feed / RB;
     D.cyl(ctx, xc, W.y - RB, RB, -0.66, 0.66, { body: STEEL, shine: 0.6, noCap: true });
     W.drawRange(ctx, W.lAtXEnd(x0), W.len);
-    D.cyl(ctx, xc, W.y + RB, RB, -0.66, 0.66, { body: [0.62, 0.64, 0.68], shine: 0.7, noCap: true });
+    var kup = (1 - RP.del.knifeA) * 0.12;
+    D.cyl(ctx, xc, W.y + RB + kup, RB, -0.66, 0.66, { body: [0.62, 0.64, 0.68], shine: 0.7, noCap: true });
     capOnly(ctx, xc, W.y - RB, RB, -0.66, { body: STEEL, cap: STEEL, marks: marksCyl, a: -a, face: [0.45, 0.47, 0.5] });
     var kst = { body: STEEL, cap: [0.5, 0.52, 0.56], a: a, face: [0.4, 0.42, 0.45] };
     kst.marks = function (ctx, cx, cy, R, ang) {
       marksCyl(ctx, cx, cy, R, ang, kst);
       /* 刃 */
       var p0 = pt(cx, cy, R * 0.3, ang - Math.PI / 2), p1 = pt(cx, cy, R * 1.12, ang - Math.PI / 2);
-      ctx.strokeStyle = '#e8edf2'; ctx.lineWidth = Math.max(1, R * 0.08);
+      ctx.strokeStyle = RP.del.knife ? '#e8edf2' : '#ffb04a'; ctx.lineWidth = Math.max(1, R * 0.08);
       ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
     };
-    capOnly(ctx, xc, W.y + RB, RB, -0.66, kst);
+    capOnly(ctx, xc, W.y + RB + kup, RB, -0.66, kst);
     ctx.restore();
     D.box(ctx, x0, x1, 0, 2.0, zF, 0.78, [0.36, 0.46, 0.6], { front: false });
     if (cam.x < x0) { ctx.fillStyle = U.lit(DARK, 1, L); ctx.beginPath(); D.side(ctx, x0, W.y - 0.05, W.y + 0.05, -0.56, 0.56); ctx.fill(); }
@@ -453,7 +502,7 @@
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); D.rectZ(ctx, wx0, wy0, wx1, wy1, zF); ctx.fill();
     ctx.fillStyle = U.lit([0.95, 0.75, 0.18], 1, L); ctx.beginPath(); D.rectZ(ctx, x0, 1.86, x1, 1.92, zF); ctx.fill();
     ctx.fillStyle = U.lit(FRAME, 0.85, L); ctx.beginPath(); D.rectZ(ctx, x0, 0, x1, 0.14, zF); ctx.fill();
-    drawTower(ctx, x1 - 0.1, 2.0, -0.6);
+    drawTower(ctx, x1 - 0.1, 2.0, -0.6, 9);
   }
 
   /* ---------- 操作盤（画面に刷り上がりの絵とインキの量の棒） ---------- */
@@ -477,9 +526,9 @@
       /* 左：検査カメラの絵（止まって見える） */
       var ax = cam.sx(x0 + 0.1, sz - 0.045), ay = cam.sy(h + 0.58, sz - 0.045), aw = 0.42 * k, ah = 0.42 * k;
       ctx.fillStyle = '#0d1418'; ctx.fillRect(ax, ay, aw * 1.0 + 0.24 * k, ah);
-      var pg = Math.floor((W.feed - W.lAtXEnd(19.3)) / W.L) - 1, inks = W.ink(pg);
-      var img = A.page(set, inks, 0);
-      if (inks[0] + inks[1] + inks[2] + inks[3] > 0.05) {
+      var pg = Math.floor((W.feed - W.lAtXEnd(19.3)) / W.L) - 1, rc = W.rec(pg);
+      var img = A.page(set, rc, 0);
+      if (!A.isBlank(rc)) {
         ctx.save(); ctx.translate(ax + aw * 0.5 + 0.02 * k, ay + ah * 0.5); ctx.drawImage(img, -ah * 0.35, -ah * 0.47, ah * 0.7, ah * 0.94); ctx.restore();
       }
       /* 右：インキの量（4色の棒） */
@@ -487,7 +536,8 @@
       ctx.fillStyle = '#0d1418'; ctx.fillRect(bx0, by0, bw, bh);
       for (var c = 0; c < 4; c++) {
         var lvl = P.inkUp[c];
-        ctx.fillStyle = A.inkCss[c] === 'rgb(33,33,38)' ? '#666' : (c === 0 ? '#8a8f96' : A.inkCss[c]);
+        var icol = RP.ink.color(c);
+        ctx.fillStyle = !icol ? '#444' : (RP.ink.units[c].id === 0 ? '#8a8f96' : U.css(icol));
         for (var j = 0; j < 6; j++) {
           var hh = bh * 0.18 * lvl * (0.6 + 0.4 * Math.sin(j * 1.7 + c * 2.3 + set.id));
           ctx.fillRect(bx0 + bw * (0.06 + j * 0.155), by0 + bh * (0.24 * c + 0.2) - hh, bw * 0.12, hh + 1);
