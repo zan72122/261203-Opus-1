@@ -149,6 +149,75 @@
     }
   }
 
+  /* ---------- 遊びの音（どれも やわらかく短い） ---------- */
+  function tone(t, type, f0, f1, dur, vol, att) {
+    var o = ctx.createOscillator(), gn = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(gn, t, att || 0.006, vol, dur);
+    o.connect(gn); gn.connect(master); o.start(t); o.stop(t + dur + (att || 0.006) + 0.05);
+    return o;
+  }
+  function noiseHit(t, type, freq, q, dur, vol) {
+    var sN = noiseSrc(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+    f.type = type; f.frequency.value = freq; f.Q.value = q || 0.7;
+    env(gn, t, 0.004, vol, dur);
+    sN.connect(f); f.connect(gn); gn.connect(master); sN.start(t); sN.stop(t + dur + 0.1);
+    return f;
+  }
+  function notes(t, list, step, type, vol, dur) {
+    for (var i = 0; i < list.length; i++) tone(t + i * step, type || 'triangle', list[i], 0, dur || 0.3, vol);
+  }
+  var PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5];
+  var lastAt = {};
+  function rate(n, gap, t) { if (lastAt[n] && t - lastAt[n] < gap) return false; lastAt[n] = t; return true; }
+  var SFX = {
+    load: function (t) { tone(t, 'sine', 320, 640, 0.12, 0.09); noiseHit(t, 'bandpass', 1200, 1, 0.05, 0.03); },
+    unload: function (t) { tone(t, 'sine', 640, 300, 0.14, 0.08); },
+    hop: function (t, a) { if (a === 'ball') tone(t, 'sine', 760, 380, 0.18, 0.07); else tone(t, 'triangle', 520, 560, 0.08, 0.05); },
+    bounce: function (t) { if (rate('bounce', 0.12, t)) tone(t, 'sine', 700, 420, 0.12, 0.04); },
+    boing: function (t) {
+      var o = tone(t, 'sine', 220, 520, 0.35, 0.08);
+      var lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 18; lg.gain.value = 40;
+      lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + 0.4);
+    },
+    knock: function (t, a) { if (rate('knock', 0.09, t)) { noiseHit(t, 'lowpass', 700, 0.8, 0.08, Math.min(0.12, 0.04 + (a || 0) * 0.03)); tone(t, 'sine', 210, 150, 0.08, 0.04); } },
+    bump: function (t, a) { if (rate('bump', 0.09, t)) { noiseHit(t, 'lowpass', 500, 0.8, 0.1, Math.min(0.14, 0.05 + (a || 0) * 0.04)); tone(t, 'sine', 160, 110, 0.1, 0.05); } },
+    topple: function (t) { notes(t, [520, 392], 0.11, 'triangle', 0.06, 0.2); },
+    spill: function (t) { for (var i = 0; i < 6; i++) tone(t + i * 0.07 + Math.random() * 0.03, 'triangle', 700 + Math.random() * 400, 0, 0.08, 0.035); },
+    apple: function (t) { tone(t, 'sine', 880 + Math.random() * 300, 1400, 0.1, 0.06); },
+    crack: function (t) { noiseHit(t, 'bandpass', 1600, 1.2, 0.12, 0.12); tone(t + 0.02, 'sine', 180, 90, 0.18, 0.08); notes(t + 0.25, [659.25, 783.99, 1046.5], 0.09, 'triangle', 0.05, 0.25); },
+    thunk: function (t) { if (rate('thunk', 0.2, t)) tone(t, 'sine', 140, 90, 0.14, 0.08); },
+    yum: function (t) { for (var i = 0; i < 4; i++) tone(t + i * 0.14, 'sine', 600 + (i % 2) * 180, 0, 0.08, 0.05); },
+    meow: function (t) {
+      if (!rate('meow', 0.6, t)) return;
+      var o = ctx.createOscillator(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.linearRampToValueAtTime(760, t + 0.18); o.frequency.linearRampToValueAtTime(480, t + 0.5);
+      f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(1500, t + 0.2); f.frequency.linearRampToValueAtTime(800, t + 0.5);
+      env(gn, t, 0.05, 0.05, 0.5);
+      o.connect(f); f.connect(gn); gn.connect(master); o.start(t); o.stop(t + 0.6);
+    },
+    squeak: function (t) { tone(t, 'sine', 900, 1300, 0.12, 0.04); },
+    push: function (t) { if (rate('push', 0.08, t)) noiseHit(t, 'lowpass', 380, 0.7, 0.16, 0.06); },
+    calm: function (t) { noiseHit(t, 'lowpass', 300, 0.5, 0.5, 0.04); },
+    sparkle: function (t) { for (var i = 0; i < 6; i++) tone(t + i * 0.07, 'sine', PENTA[(Math.random() * PENTA.length) | 0] * 2, 0, 0.4, 0.035); },
+    light: function (t) { notes(t, [523.25, 659.25, 783.99, 1046.5], 0.1, 'triangle', 0.06, 0.4); },
+    whoosh: function (t) { var f = noiseHit(t, 'bandpass', 400, 1.5, 0.5, 0.07); f.frequency.exponentialRampToValueAtTime(1600, t + 0.45); },
+    brake: function (t) { tone(t, 'sine', 900, 600, 0.35, 0.025); noiseHit(t, 'bandpass', 2400, 4, 0.3, 0.025); },
+    reverse: function (t) { notes(t, [784, 587], 0.18, 'sine', 0.06, 0.25); },
+    scenic: function (t) { for (var i = 0; i < 4; i++) tone(t + i * 0.18, 'sine', [392, 493.88, 587.33, 783.99][i], 0, 2.2, 0.035, 0.3); },
+    ding: function (t) { tone(t, 'sine', 659.25, 0, 1.2, 0.08); tone(t + 0.45, 'sine', 523.25, 0, 1.4, 0.08); },
+    ding2: function (t) { tone(t, 'sine', 523.25, 0, 0.8, 0.07); tone(t + 0.3, 'sine', 659.25, 0, 1.0, 0.07); },
+    stall: function (t) { var f = noiseHit(t, 'lowpass', 1400, 0.6, 1.6, 0.09); f.frequency.exponentialRampToValueAtTime(200, t + 1.5); tone(t, 'sawtooth', 80, 40, 1.2, 0.03); },
+    rollback: function (t) { notes(t, [659.25, 587.33, 523.25], 0.22, 'sine', 0.05, 0.35); },
+    thud: function (t) { noiseHit(t, 'lowpass', 300, 0.7, 0.3, 0.12); tone(t, 'sine', 110, 60, 0.3, 0.1); },
+    fanfare: function (t) { notes(t, [523.25, 659.25, 783.99, 1046.5], 0.13, 'triangle', 0.08, 0.5); notes(t + 0.6, [523.25, 659.25, 783.99], 0, 'triangle', 0.05, 1.4); SFX.sparkle(t + 0.6); },
+    jingle: function (t) { notes(t, [523.25, 659.25, 783.99], 0.15, 'triangle', 0.07, 0.5); },
+    pom: function (t) { notes(t, [587.33, 523.25], 0.22, 'sine', 0.07, 0.4); },
+    draw: function (t) { if (rate('draw', 0.3, t)) tone(t, 'sine', 1800, 2300, 0.1, 0.02); },
+    pop: function (t, first) { notes(t, first ? [783.99, 987.77, 1174.7, 1567.98] : [987.77, 1318.5], 0.07, 'sine', 0.05, 0.35); }
+  };
+
   A.update = function (dt, G) {
     if (!ok || !ctx || ctx.state !== 'running') return;
     var t = ctx.currentTime, k = G.k, cam = G.cam;
@@ -159,6 +228,7 @@
       else if (e.n === 'arrive') chime(t + 0.1, k > 1 ? [523.25, 659.25, 783.99] : [659.25, 783.99, 1046.5], 0.08);
       else if (e.n === 'tower' && e.a === 'A') thump(t + 0.01, 0.32);
       else if (e.n === 'wave') wave(t + 0.01, 0.05);
+      else if (SFX[e.n]) SFX[e.n](t + 0.01, e.a);
     }
     /* 風：高い所・雲の上で強く。夕方は少し静か */
     var hgt = U.sat((cam.y - 20) / 600);
@@ -169,11 +239,13 @@
     wind.g.gain.setTargetAtTime(wv, t, 0.4);
     wind.f.frequency.setTargetAtTime(380 + 300 * hgt + 140 * Math.sin(t * 0.17), t, 0.5);
     /* うなり：ゴンドラの速さ */
-    var v = Math.abs(G.vA || 0), moving = G.phase === 'up' || G.phase === 'down' || G.phase === 'dusk';
+    var v = Math.abs(G.vA || 0), moving = G.phase === 'up' || G.phase === 'down' || G.phase === 'dusk' || G.phase === 'back' || G.phase === 'stop' || G.phase === 'safety';
     var hv = moving ? U.sat(v / 64) : 0;
-    hum.g.gain.setTargetAtTime(0.06 * hv + (moving && v > 0.5 ? 0.015 : 0), t, 0.3);
-    hum.o1.frequency.setTargetAtTime(48 + 30 * hv, t, 0.3);
-    hum.o2.frequency.setTargetAtTime(180 + 140 * hv, t, 0.3);
+    /* 重いと うなりが低く、がんばる音に */
+    var sw = U.sat(G.strain || 0) * (G.phase === 'up' ? 1 : 0);
+    hum.g.gain.setTargetAtTime(0.06 * hv + (moving && v > 0.5 ? 0.015 : 0) + 0.03 * sw, t, 0.3);
+    hum.o1.frequency.setTargetAtTime((48 + 30 * hv) * (1 - 0.25 * sw), t, 0.3);
+    hum.o2.frequency.setTargetAtTime((180 + 140 * hv) * (1 - 0.3 * sw), t, 0.3);
     hum.f.frequency.setTargetAtTime(180 + 220 * hv, t, 0.3);
     /* 夕方の和音 */
     var pv = 0.5 * U.sstep(0.45, 0.95, k) * (1 - 0.4 * U.sstep(1.45, 1.6, k)) * (1 - (G.fade || 0));
