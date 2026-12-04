@@ -32,7 +32,7 @@
       var a = V.W / V.H;
       /* 横長は左右に広く、縦長でも線路と山が入るように */
       cam.f0 = a >= 1 ? Math.min(V.W * 0.58, V.H * 0.98) : V.W * 0.78;
-      cam.horizonFrac = a >= 1 ? 0.47 : 0.44;
+      cam.horizonFrac = cam.horizonFrac0 = a >= 1 ? 0.47 : 0.44;
       cam.update();
     },
     update: function () {
